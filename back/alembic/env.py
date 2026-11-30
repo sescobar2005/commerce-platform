@@ -18,7 +18,28 @@ from alembic import context
 
 from src.core.config import settings
 from src.core.database import Base
-from src.core.models import Cart, CartItem, Category, Product, RevokedRefreshToken, Seller, Store, User  # noqa: F401
+from src.core.models import (  # noqa: F401
+    Cart,
+    CartItem,
+    Category,
+    Product,
+    ProductReview,
+    ProductReviewAppeal,
+    ProductReviewReport,
+    ProductReviewResponse,
+    ProductReviewResponseAppeal,
+    ProductReviewResponseReport,
+    RevokedRefreshToken,
+    Seller,
+    StoreReview,
+    StoreReviewAppeal,
+    StoreReviewReport,
+    StoreReviewResponse,
+    StoreReviewResponseAppeal,
+    StoreReviewResponseReport,
+    Store,
+    User,
+)
 
 # this is the Alembic Config object, which provides
 # access to the values within the .ini file in use.
