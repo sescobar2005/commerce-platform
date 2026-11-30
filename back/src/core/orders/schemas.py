@@ -170,6 +170,20 @@ class CancelOrderRequest(BaseModel):
     pass
 
 
+class UpdateSubitemStatusRequest(BaseModel):
+    """Request schema for order subitem status transition.
+
+    The client supplies only the requested status. The seller_id,
+    user_id, and parent order status are determined server-side
+    from trusted database records.
+    """
+
+    status: str = Field(
+        ...,
+        description="New fulfillment status for the subitem",
+    )
+
+
 class CancelOrderResponse(BaseModel):
     """Response schema for order cancellation.
 
@@ -181,3 +195,18 @@ class CancelOrderResponse(BaseModel):
     order_id: UUID
     status: str
     payment_status: str
+
+
+class OrderSubitemStatusResponse(BaseModel):
+    """Response schema for order subitem status transition.
+
+    Returns the updated subitem status and parent order status.
+    """
+
+    model_config = {"from_attributes": True}
+
+    order_subitem_id: UUID
+    order_id: UUID
+    seller_id: UUID
+    status: str
+    order_status: str

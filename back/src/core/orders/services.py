@@ -84,6 +84,20 @@ class PaymentResult:
     is_new: bool
 
 
+@dataclass(frozen=True)
+class SubitemStatusResult:
+    """Result of order subitem status transition.
+
+    Attributes:
+        subitem: The resulting OrderSubitem ORM instance.
+        order_status: The resulting parent Order status after
+            aggregation recalculation.
+    """
+
+    subitem: OrderSubitem
+    order_status: str
+
+
 class OrderService:
     """Service for order creation from cart.
 
@@ -710,6 +724,128 @@ class OrderService:
             # Step 7: Commit once
             self.db.commit()
             return order
+
+        except Exception:
+            self.db.rollback()
+            raise
+
+    def update_subitem_status(
+        self,
+        order_subitem_id: str,
+        new_status: str,
+        current_user: CurrentUser,
+    ) -> SubitemStatusResult:
+        """Transition an order subitem's fulfillment status.
+
+        Implements the seller fulfillment state machine:
+
+        ``processing`` → ``shipped`` → ``delivered``
+
+        Restrictions:
+        - No skipping states (e.g., ``processing`` → ``delivered`` is invalid).
+        - No backward transitions.
+        - ``delivered`` and ``cancelled`` are terminal.
+        - Sellers can only update subitems belonging to their own seller
+          account (verified via ``subitem.seller_id == current_user.user_id``).
+        - Administrators may update any subitem.
+        - Buyers cannot change fulfillment statuses.
+
+        Lock acquisition order: subitem row first (via
+        ``get_by_id_for_update``), then parent Order row
+        (via ``get_by_id_for_update``). No other code path locks a
+        subitem row (payment confirmation and cancellation lock only the
+        Order row), so this order cannot deadlock with existing
+        operations.
+
+        After a successful subitem transition, the parent Order status is
+        recalculated: ``delivered`` when all subitems are ``delivered``,
+        otherwise ``confirmed``. Terminal states (``cancelled``) are never
+        overwritten.
+
+        Args:
+            order_subitem_id: The unique order subitem identifier.
+            new_status: The requested new status
+                (``shipped`` or ``delivered``).
+            current_user: The authenticated user.
+
+        Returns:
+            The subitem status result with the subitem and parent order
+            status.
+
+        Raises:
+            OrderNotFoundError: If the subitem does not exist.
+            OrderOwnershipError: If the user is not the subitem's seller
+                or an administrator.
+            OrderError: If the transition is invalid or the order is in
+                a terminal state.
+        """
+        # Step 1: Lock the subitem row first (gets order_id for step 2)
+        subitem = self.order_subitem_repo.get_by_id_for_update(
+            order_subitem_id
+        )
+        if subitem is None:
+            raise OrderNotFoundError(order_subitem_id)
+
+        order_id = str(subitem.order_id)
+
+        # Step 2: Lock the parent Order row (second in lock order)
+        order = self.order_repo.get_by_id_for_update(order_id)
+        if order is None:
+            raise OrderNotFoundError(order_id)
+
+        # Step 3: Verify seller ownership
+        if (
+            str(subitem.seller_id) != current_user.user_id
+            and not current_user.is_admin
+        ):
+            raise OrderOwnershipError(order_subitem_id, current_user.user_id)
+
+        # Step 4: Validate parent order state
+        if order.status == "cancelled":
+            raise OrderError(
+                f"Order {order_id} is cancelled; "
+                "subitem transitions are not allowed"
+            )
+
+        # Step 5: Validate the requested transition
+        current_status = subitem.status
+        valid_transitions = {
+            "processing": {"shipped"},
+            "shipped": {"delivered"},
+        }
+
+        if current_status not in valid_transitions:
+            raise OrderError(
+                f"Subitem {order_subitem_id} is in terminal state "
+                f"'{current_status}'; no further transitions allowed"
+            )
+
+        if new_status not in valid_transitions[current_status]:
+            raise OrderError(
+                f"Invalid transition for subitem {order_subitem_id}: "
+                f"'{current_status}' → '{new_status}'"
+            )
+
+        try:
+            # Step 6: Update only the selected seller suborder
+            subitem.status = new_status
+
+            # Step 7: Recalculate parent Order status
+            order_subitems = self.order_subitem_repo.get_by_order_id(
+                order_id
+            )
+            all_delivered = all(
+                s.status == "delivered" for s in order_subitems
+            )
+            if all_delivered and order.status != "cancelled":
+                order.status = "delivered"
+
+            # Step 8: Commit once
+            self.db.commit()
+            return SubitemStatusResult(
+                subitem=subitem,
+                order_status=order.status,
+            )
 
         except Exception:
             self.db.rollback()

@@ -36,11 +36,17 @@ from src.core.orders.schemas import (
     OrderListResponse,
     OrderResponse,
     OrderSubitemResponse,
+    OrderSubitemStatusResponse,
     OrderSummaryResponse,
     PaymentCreateRequest,
     PaymentResponse,
+    UpdateSubitemStatusRequest,
 )
-from src.core.orders.services import OrderService, PaymentResult
+from src.core.orders.services import (
+    OrderService,
+    PaymentResult,
+    SubitemStatusResult,
+)
 from src.core.orders.exceptions import (
     IdempotencyConflictError,
     InsufficientStockError,
@@ -326,6 +332,71 @@ def cancel_order(
     cancel_response = CancelOrderResponse.model_validate(order)
     return JSONResponse(
         content=json.loads(cancel_response.model_dump_json()),
+        status_code=status.HTTP_200_OK,
+    )
+
+
+@router.patch(
+    "/subitems/{subitem_id}/status",
+    response_model=OrderSubitemStatusResponse,
+    status_code=status.HTTP_200_OK,
+    summary="Update order subitem fulfillment status",
+    description="Transition an order subitem's fulfillment status. "
+    "Sellers can only update subitems belonging to their own seller "
+    "account. Administrators may update any subitem. "
+    "Valid transitions: processing → shipped → delivered.",
+)
+def update_subitem_status(
+    subitem_id: str,
+    request: UpdateSubitemStatusRequest,
+    db=Depends(get_db),
+    current_user: CurrentUser = Depends(get_current_user),
+) -> JSONResponse:
+    """Transition an order subitem's fulfillment status.
+
+    Validates seller ownership, checks the requested transition against
+    the allowed state machine (processing → shipped → delivered), and
+    recalculates the parent Order status. All changes are committed in
+    a single transaction.
+
+    Args:
+        subitem_id: The unique order subitem identifier.
+        request: The requested new status.
+        db: Database session dependency.
+        current_user: Authenticated user from JWT token.
+
+    Returns:
+        OrderSubitemStatusResponse: The updated subitem and order status.
+
+    Raises:
+        HTTPException: 401 if not authenticated.
+        HTTPException: 400 if the transition is invalid.
+        HTTPException: 404 if subitem not found or not owned by user.
+        HTTPException: 500 if database error occurs.
+    """
+    if current_user is None:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Missing or invalid authorization header",
+            headers={"WWW-Authenticate": "Bearer"},
+        )
+    _validate_uuid(subitem_id)
+    service = OrderService(db)
+    try:
+        result = service.update_subitem_status(
+            subitem_id, request.status, current_user
+        )
+    except (OrderError, CartNotFoundError, CartOwnershipError) as exc:
+        raise _handle_service_error(exc)
+    response = OrderSubitemStatusResponse(
+        order_subitem_id=result.subitem.order_subitem_id,
+        order_id=result.subitem.order_id,
+        seller_id=result.subitem.seller_id,
+        status=result.subitem.status,
+        order_status=result.order_status,
+    )
+    return JSONResponse(
+        content=json.loads(response.model_dump_json()),
         status_code=status.HTTP_200_OK,
     )
 

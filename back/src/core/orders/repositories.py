@@ -284,6 +284,22 @@ class OrderSubitemRepository:
             .first()
         )
 
+    def get_by_id_for_update(self, order_subitem_id: str) -> Optional[OrderSubitem]:
+        """Retrieve and lock an order subitem row with ``SELECT ... FOR UPDATE``.
+
+        Args:
+            order_subitem_id: The unique order subitem identifier.
+
+        Returns:
+            The locked OrderSubitem if found, None otherwise.
+        """
+        return (
+            self.db.query(OrderSubitem)
+            .filter(OrderSubitem.order_subitem_id == order_subitem_id)
+            .with_for_update()
+            .first()
+        )
+
     def add(self, subitem: OrderSubitem) -> None:
         """Add a new order subitem to the session.
 
