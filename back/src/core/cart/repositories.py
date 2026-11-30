@@ -8,7 +8,7 @@ does not depend directly on database query patterns.
 from datetime import datetime
 from typing import List, Optional
 
-from sqlalchemy.orm import Session, joinedload
+from sqlalchemy.orm import Session, joinedload, selectinload
 
 from src.core.models.cart import Cart, CartItem
 
@@ -59,7 +59,7 @@ class CartRepository:
         return (
             self.db.query(Cart)
             .options(
-                joinedload(Cart.items).joinedload(CartItem.product)
+                selectinload(Cart.items)
             )
             .filter(Cart.cart_id == cart_id)
             .with_for_update()
