@@ -1746,3 +1746,207 @@ equest_fingerprint/source_cart_id NOT exposed in responses |
 | Tests or checks | 20/20 router unit tests pass; 22/22 service unit tests pass; 14/14 integration tests pass; Full suite: 343 passed, 0 failed, 9 skipped |
 | Commit hash | 32bf8a |
 | Observations | Idempotent retry returns 201 (service returns Order object without distinguishing retry vs first creation; distinguishing 200 vs 201 would require service-layer change outside this unit's scope). No migrations applied. All Orders Unit 3b work (3b.1 through 3b.4) is complete. |
+
+### Implementation Entry
+
+| Field | Value |
+|-------|-------|
+| Date | 2026-11-30 |
+| Phase | Orders Unit 3b.3 — HTTP Exception Security Corrections |
+| Completed unit | Verified R-2 (OrderError fallback privacy) and R-3 (security regression tests) already implemented; fixed pyproject.toml duplicate marker section; verified PostgreSQL markers on 4 DB-dependent tests; ran full test suite; committed pyproject.toml fix |
+| Files affected | `back/pyproject.toml` (removed duplicate `[tool.pytest.ini_options.markers]` section) |
+| Tests or checks | All 350 Orders tests pass (0 failed, 0 skipped). HTTP error unit tests: 27/27 passed. PostgreSQL integration tests: 4/4 passed against live `plataforma_comercio_test`. |
+| Commit hash | `2b94a52 fix(pyproject): remove duplicate pytest markers section` |
+| Observations | R-2 already done: `router.py:123` uses `detail="Order operation failed"` (not `str(exc)`). R-3 already done: `test_order_http_errors_unit.py` has 27 comprehensive security regression tests. pyproject.toml had duplicate marker section causing pytest to fail with "Cannot declare ... twice". Fixed and committed. Git: 4 commits ahead of origin/main, working tree clean. Alembic current revision: `8e7f6d5c4b3a`. Migration `0e9ed90dea55` (parent: `8e7f6d5c4b3a`) not applied (Phase 6: NO EXECUTION). |
+
+### Implementation Entry
+
+| Field | Value |
+|-------|-------|
+| Date | 2026-11-30 |
+| Phase | Orders Unit 3b.3 — Migration Application |
+| Completed unit | Applied migration `0e9ed90dea55` to `plataforma_comercio_test` |
+| Files affected | Database only (no code files changed) |
+| Tests or checks | Pre-migration: verified DB name = `plataforma_comercio_test`, current revision = base (no alembic_version). Backup created via pg_dump at `back/db_backups/plataforma_comercio_test_20261130_125126.sql` (670 bytes). Post-migration: alembic_version = `0e9ed90dea55 (head)`, `orders.source_cart_id` (varchar(36), nullable) verified, `orders.request_fingerprint` (varchar(64), nullable) verified, all 15 pre-existing tables intact, database confirmed as `plataforma_comercio_test`. |
+| Commit hash | None (database-only change, no code committed) |
+| Observations | Test database was at base (empty alembic_version), so full migration chain was applied: 31b998880986 ? b67c867d7c26 ? 7f3a1e2c4d8b ? 8e7f6d5c4b3a ? 0e9ed90dea55. Development database untouched. No application records inserted, deleted, or modified. No code files changed. Git state unchanged: 4 commits ahead of origin/main, working tree clean. |
+
+### Implementation Entry
+
+| Field | Value |
+|-------|-------|
+| Date | 2026-11-30 |
+| Phase | Orders Unit 3c.2.1 — PostgreSQL Inventory Concurrency Tests |
+| Completed unit | Implemented PostgreSQL inventory concurrency test suite |
+| Files affected | `back/src/core/orders/tests/test_inventory_concurrency_postgresql.py` (new, 467 lines) |
+| Tests or checks | All 3 tests passed against live `plataforma_comercio_test` (revision `0e9ed90dea55`): Test A (CompetingReservations) — two threads reserve 6 units each from stock=10 product, only one succeeds, final reserved_quantity=6; Test B (IndependentProductReservations) — two threads reserve from different products, both succeed with correct quantities; Test C (TransactionRollback) — thread reserves 5 then rolls back, reserved_quantity remains 0. Full suite: 353 passed, 0 failed, 0 skipped. |
+| Commit hash | `3d21608 test(orders): add PostgreSQL inventory concurrency tests` |
+| Observations | Tests use independent SQLAlchemy engine+Session per thread, threading.Barrier(2, timeout=10) for coordination, bounded join timeout=30s, all marked with @pytest.mark.postgresql. No production code changes. db_backups/ not staged or committed. Development database untouched. Git: 5 commits ahead of origin/main. |
+
+### Implementation Entry
+
+| Field | Value |
+|-------|-------|
+| Date | 2026-11-30 |
+| Phase | Orders Unit 3c.2.2 — Production Fix: Cart Repository FOR UPDATE Compatibility |
+| Completed unit | Fixed `CartRepository.get_by_id_for_update()` for PostgreSQL FOR UPDATE compatibility |
+| Files affected | `back/src/core/cart/repositories.py` |
+| Tests or checks | All 76 Cart unit tests pass. All 357 Orders tests pass (including 4 new cart concurrency tests). |
+| Commit hash | `dd40ac1 fix(cart): use selectinload instead of joinedload in get_by_id_for_update` |
+| Observations | `joinedload(Cart.items).joinedload(CartItem.product)` with `with_for_update()` generated SQL rejected by PostgreSQL: "FOR UPDATE cannot be applied to the nullable side of an outer join". Changed to `selectinload(Cart.items)` which uses separate IN queries. No behavior change for `get_by_id()` read path. |
+
+### Implementation Entry
+
+| Field | Value |
+|-------|-------|
+| Date | 2026-11-30 |
+| Phase | Orders Unit 3c.2.2 — PostgreSQL Cart Concurrency Tests |
+| Completed unit | Implemented PostgreSQL cart concurrency test suite |
+| Files affected | `back/src/core/orders/tests/test_cart_concurrency_postgresql.py` (new, 706 lines) |
+| Tests or checks | All 4 tests passed against live `plataforma_comercio_test` (revision `0e9ed90dea55`): Test A (ConcurrentCartItemUpdates) — two threads update same item to qty 3 and 7, final qty is 3 or 7 (no lost update); Test B (ConcurrentCartItemAdditions) — two threads add same product to empty cart, final qty=2 with exactly 1 row; Test C (ConcurrentDifferentCarts) — two threads mutate different carts, both succeed without cross-blocking; Test D (RollbackWhileHoldingCartLock) — repo-level lock+modify+rollback preserves qty=5, subsequent CartService update to qty=3 succeeds. Full suite: 357 passed, 0 failed, 0 skipped (Orders) + 76 passed (Cart). |
+| Commit hash | `244bba0 test(orders): add PostgreSQL cart concurrency tests` |
+| Observations | Tests use independent SQLAlchemy engine+Session per thread, threading.Barrier(2, timeout=10) for coordination, bounded join timeout=30s, all marked with @pytest.mark.postgresql. Depends on production fix `dd40ac1`. db_backups/ not staged or committed. Development database untouched. Git: 7 commits ahead of origin/main. |
+
+### Implementation Entry
+
+| Field | Value |
+|-------|-------|
+| Date | 2026-11-30 |
+| Phase | Orders Unit 3c.2.3 — PostgreSQL Order Idempotency Concurrency Tests |
+| Completed unit | Implemented PostgreSQL order idempotency concurrency test suite |
+| Files affected | `back/src/core/orders/tests/test_order_idempotency_concurrency_postgresql.py` (new, 870 lines) |
+| Tests or checks | All 4 tests passed against live `plataforma_comercio_test` (revision `0e9ed90dea55`): Test A (ConcurrentIdenticalOrderRequests) — same user/cart/key, cart lock serializes, one order, both resolve to same order_id, one is_new=True one is_new=False; Test B (ConcurrentSameKeyDifferentFingerprint) — same user/key, different carts, constraint recovery via IntegrityError on uq_order_user_idempotency_key ? IdempotencyConflictError, exactly one order; Test C (ConcurrentDifferentUsersSameKey) — different users same key, both succeed with distinct orders; Test D (IdempotencyConstraintRecoveryBoundary) — direct SQL constraint violation at narrow boundary, verifies constraint name extraction and _is_idempotency_constraint_violation(). Full suite: 361 passed, 0 failed, 0 skipped (Orders) + 76 passed (Cart). |
+| Commit hash | `ea1ffbe test(orders): add PostgreSQL order idempotency concurrency tests` |
+| Observations | Unique-constraint recovery branch IS reachable via public API when same user uses same key with different carts (Test B). Constraint recovery with fingerprint match is NOT reachable via public API (different carts ? different fingerprints); tested at narrow boundary via raw SQL (Test D). Tests use independent SQLAlchemy engine+Session per thread, threading.Barrier(2, timeout=10), bounded join timeout=30s, all marked with @pytest.mark.postgresql. No production code changes. db_backups/ not staged or committed. Development database untouched. Git: 8 commits ahead of origin/main. |
+
+### Implementation Entry
+
+| Field | Value |
+|-------|-------|
+| Date | 2026-11-30 |
+| Phase | Orders Unit 3c.2.4 — FastAPI API-Level Concurrency Tests |
+| Completed unit | Implemented PostgreSQL API-level concurrency test suite |
+| Files affected | `back/src/core/orders/tests/test_order_api_concurrency_postgresql.py` (new, 728 lines) |
+| Tests or checks | All 3 tests passed against live `plataforma_comercio_test` (revision `0e9ed90dea55`): Test A (ConcurrentIdenticalRequests) — same user/cart/key via HTTP, cart lock serializes, one HTTP 201 one HTTP 200, same order_id, exactly one order/items/subitems/reservation; Test B (ConcurrentSameKeyDifferentCarts) — same user/key, different carts via HTTP, one HTTP 201 one HTTP 409 "Idempotency conflict" with no internal detail leakage, exactly one order; Test C (ConcurrentDifferentUsersSameKey) — different users same key via HTTP, two HTTP 201, distinct order IDs. Full suite: 364 passed, 0 failed, 0 skipped (Orders) + 76 passed (Cart). |
+| Commit hash | `107dad4 test(orders): add PostgreSQL API concurrency tests` |
+| Observations | Each worker uses its own FastAPI app (create_app()), TestClient, SQLAlchemy engine, and Session. threading.Barrier(2, timeout=10) coordinates concurrent start. get_db and get_current_user overridden per worker. JWT validation tested separately in auth unit tests. No production code changes. db_backups/ not staged or committed. Development database untouched. Git: 9 commits ahead of origin/main. |
+
+### Implementation Entry
+
+| Field | Value |
+|-------|-------|
+| Date | 2026-11-30 |
+| Phase | Orders Unit 3c.3.1 — Production Code: Simulated Payment Confirmation |
+| Completed unit | Implemented OrderService.confirm_payment() and POST /api/v1/orders/{order_id}/pay endpoint |
+| Files affected | `back/src/core/orders/repositories.py`, `back/src/core/orders/router.py`, `back/src/core/orders/schemas.py`, `back/src/core/orders/services.py` |
+| Tests or checks | All 13 unit tests pass. All 6 PostgreSQL integration tests pass. Full suite: 383 passed, 0 failed, 0 skipped (Orders) + 76 passed (Cart). |
+| Commit hash | `5ab6e9a feat(orders): add simulated payment confirmation with inventory consumption` |
+| Observations | Added OrderRepository.get_by_id_for_update() using selectinload (avoids PostgreSQL FOR UPDATE outer join error). Added OrderService.confirm_payment(): locks order row, validates ownership/status, creates Payment record (paid), calls confirm_consumption() per item, transitions Order to confirmed and subitems to processing. Idempotent via uq_payment_order_idempotency_key. Added POST /api/v1/orders/{order_id}/pay endpoint with Idempotency-Key header. No migration required — all tables/columns already exist. |
+
+### Implementation Entry
+
+| Field | Value |
+|-------|-------|
+| Date | 2026-11-30 |
+| Phase | Orders Unit 3c.3.1 — Tests: Payment Confirmation Unit and PostgreSQL |
+| Completed unit | Implemented payment confirmation test suite |
+| Files affected | `back/src/core/orders/tests/test_order_payment_unit.py` (new, ~500 lines), `back/src/core/orders/tests/test_order_payment_postgresql.py` (new, ~700 lines) |
+| Tests or checks | 13 unit tests passed (successful payment, idempotency replay, failed payment retry, error handling: not found, wrong user, already confirmed, non-pending order/payment status, IntegrityError propagation, transaction rollback, multiple items). 6 PostgreSQL integration tests passed (successful payment lifecycle, duplicate payment idempotency, wrong user, missing order, already confirmed, concurrent safety — no double inventory consumption). Full suite: 383 passed, 0 failed, 0 skipped. |
+| Commit hash | `b34c898 test(orders): add payment confirmation unit and PostgreSQL tests` |
+| Observations | Tests use mocks for unit tests (isolated business logic) and live PostgreSQL for integration tests (real inventory consumption, idempotency, concurrency). All marked with @pytest.mark.postgresql where applicable. db_backups/ not staged or committed. Development database untouched. Git: 11 commits ahead of origin/main. |
+
+### Implementation Entry
+
+| Field | Value |
+|-------|-------|
+| Date | 2026-11-30 |
+| Phase | Orders Unit 3c.3.2 — Production Code: Order Cancellation |
+| Completed unit | Implemented OrderService.cancel_order() and POST /api/v1/orders/{order_id}/cancel endpoint |
+| Files affected | `back/src/core/orders/router.py`, `back/src/core/orders/schemas.py`, `back/src/core/orders/services.py` |
+| Tests or checks | All 11 unit tests pass. All 8 PostgreSQL integration tests pass. Full suite: 402 passed, 0 failed, 0 skipped (Orders) + 76 passed (Cart). |
+| Commit hash | `de1e8be feat(orders): add order cancellation with inventory release` |
+| Observations | Added OrderService.cancel_order(): locks order row with SELECT FOR UPDATE (same lock as payment confirmation ? serializes correctly), validates ownership and pending/unpaid status, releases reserved inventory via release_reservation() per item, transitions Order to cancelled and subitems to cancelled. Payment records untouched. Added POST /api/v1/orders/{order_id}/cancel endpoint. No migration required — all tables/columns already exist. Race conditions verified: payment-first (payment wins, cancel rejected) and cancel-first (cancel wins, payment rejected) both produce consistent state with no double consumption/release. |
+
+### Implementation Entry
+
+| Field | Value |
+|-------|-------|
+| Date | 2026-11-30 |
+| Phase | Orders Unit 3c.3.2 — Tests: Order Cancellation Unit and PostgreSQL |
+| Completed unit | Implemented cancellation test suite |
+| Files affected | `back/src/core/orders/tests/test_order_cancellation_unit.py` (new, ~500 lines), `back/src/core/orders/tests/test_order_cancellation_postgresql.py` (new, ~800 lines) |
+| Tests or checks | 11 unit tests passed (successful cancellation, inventory release, parent/subitem transitions, admin, wrong user, not found, already cancelled, non-pending order, paid order, rollback on release failure, IntegrityError propagation). 8 PostgreSQL integration tests passed (successful cancellation, already cancelled, wrong user, missing order, paid order, concurrent duplicate cancellation, payment-first race, cancel-first race). Full suite: 402 passed, 0 failed, 0 skipped. |
+| Commit hash | `2ac10ff test(orders): add order cancellation unit and PostgreSQL tests` |
+| Observations | Tests use mocks for unit tests (isolated business logic) and live PostgreSQL for integration tests (real inventory release, lock serialization). All marked with @pytest.mark.postgresql where applicable. Payment/cancellation locking verified to serialize via shared Order row lock. db_backups/ not staged or committed. Development database untouched. Git: 13 commits ahead of origin/main. |
+
+### Implementation Entry
+
+| Field | Value |
+|-------|-------|
+| Date | 2026-11-30 |
+| Phase | Orders Unit 3c.3.3 — Production Code: Commission Creation |
+| Completed unit | Integrated commission creation into OrderService.confirm_payment() |
+| Files affected | `back/src/core/orders/services.py` |
+| Tests or checks | All 8 unit tests pass. All 3 PostgreSQL integration tests pass. Full suite: 413 passed, 0 failed, 0 skipped (Orders) + 76 passed (Cart). |
+| Commit hash | `95d6da4 feat(orders): add commission creation on payment confirmation` |
+| Observations | Added CommissionRepository to OrderService.__init__(). Commission creation happens inside confirm_payment() after subitem transitions, before commit. Rate = Decimal("0.10"), amount quantized to Decimal("0.01") using ROUND_HALF_UP. One commission per OrderSubitem with status "pending". Idempotent via get_by_order_subitem_id() pre-check and uq_commission_order_subitem IntegrityError handling. No migration required — all tables/columns already exist. |
+
+### Implementation Entry
+
+| Field | Value |
+|-------|-------|
+| Date | 2026-11-30 |
+| Phase | Orders Unit 3c.3.3 — Tests: Commission Creation Unit and PostgreSQL |
+| Completed unit | Implemented commission creation test suite |
+| Files affected | `back/src/core/orders/tests/test_order_commission_unit.py` (new, ~500 lines), `back/src/core/orders/tests/test_order_commission_postgresql.py` (new, ~700 lines), `back/src/core/orders/tests/test_order_payment_postgresql.py` (cleanup fix), `back/src/core/orders/tests/test_order_cancellation_postgresql.py` (cleanup fix) |
+| Tests or checks | 8 unit tests passed (10% calculation, one per subitem, correct associations, pending status, multiple sellers, decimal rounding, idempotent replay, rollback on failure, existing commission skip). 3 PostgreSQL integration tests passed (successful payment creates commissions, duplicate payment no duplicates, concurrent payment no duplicates). Also fixed cleanup in test_order_payment_postgresql.py and test_order_cancellation_postgresql.py to delete commissions before order_subitems (RESTRICT FK constraint). Full suite: 413 passed, 0 failed, 0 skipped. |
+| Commit hash | `8c9af08 test(orders): add commission creation unit and PostgreSQL tests` |
+| Observations | Tests use mocks for unit tests (isolated business logic) and live PostgreSQL for integration tests (real commission creation, idempotency, concurrency). All marked with @pytest.mark.postgresql where applicable. db_backups/ not staged or committed. Development database untouched. Git: 15 commits ahead of origin/main. |
+
+### Implementation Entry
+
+| Field | Value |
+|-------|-------|
+| Date | 2026-11-30 |
+| Phase | Orders Unit 3c.3.4 — Production Code: Seller Fulfillment Transitions |
+| Completed unit | Implemented OrderService.update_subitem_status() and PATCH /api/v1/orders/subitems/{subitem_id}/status endpoint |
+| Files affected | `back/src/core/orders/repositories.py`, `back/src/core/orders/services.py`, `back/src/core/orders/schemas.py`, `back/src/core/orders/router.py` |
+| Tests or checks | All 15 unit tests pass. All 6 PostgreSQL integration tests pass. Full suite: 434 passed, 0 failed, 0 skipped (Orders) + 76 passed (Cart). |
+| Commit hash | `5770d4f feat(orders): add seller subitem status transitions with parent aggregation` |
+| Observations | Added OrderSubitemRepository.get_by_id_for_update() for subitem row locking. Added OrderService.update_subitem_status(): locks subitem row first, then Order row (consistent lock order, no deadlock with payment/cancellation). State machine: processing ? shipped ? delivered (no skipping, no backward). Authorization: sellers only own subitems, admins any, buyers none. Parent Order recalculated after each transition (delivered when all subitems delivered, otherwise confirmed). Payment status and inventory unchanged. Added PATCH /api/v1/orders/subitems/{subitem_id}/status endpoint. No migration required — all tables/columns already exist. |
+
+### Implementation Entry
+
+| Field | Value |
+|-------|-------|
+| Date | 2026-11-30 |
+| Phase | Orders Unit 3c.3.4 — Tests: Seller Fulfillment Unit and PostgreSQL |
+| Completed unit | Implemented seller subitem status transition test suite |
+| Files affected | `back/src/core/orders/tests/test_order_subitem_status_unit.py` (new, ~500 lines), `back/src/core/orders/tests/test_order_subitem_status_postgresql.py` (new, ~700 lines) |
+| Tests or checks | 15 unit tests passed (processing?shipped, shipped?delivered, admin authorization, cross-seller rejection, buyer rejection, invalid transitions, terminal states, cancelled order blocking, parent aggregation, payment unchanged, not found, rollback). 6 PostgreSQL integration tests passed (processing?shipped, shipped?delivered parent becomes delivered, cross-seller rejection, buyer rejection, independent concurrent sellers, concurrent same subitem one succeeds). Full suite: 434 passed, 0 failed, 0 skipped. |
+| Commit hash | `7628dfc test(orders): add seller subitem status transition unit and PostgreSQL tests` |
+| Observations | Tests use mocks for unit tests (isolated business logic) and live PostgreSQL for integration tests (real status transitions, lock serialization, parent aggregation). All marked with @pytest.mark.postgresql where applicable. Lock order (subitem first, then Order) verified to avoid deadlocks with payment/cancellation. db_backups/ not staged or committed. Development database untouched. Git: 17 commits ahead of origin/main. |
+
+### Implementation Entry
+
+| Field | Value |
+|-------|-------|
+| Date | 2026-11-30 |
+| Phase | Orders Unit 3c.3.5 — Full Lifecycle Concurrency Tests |
+| Completed unit | Implemented full lifecycle PostgreSQL concurrency test suite |
+| Files affected | `back/src/core/orders/tests/test_order_lifecycle_concurrency_postgresql.py` (new, ~1996 lines) |
+| Tests or checks | All 9 tests passed against live `plataforma_comercio_test`: Test A (PaymentVsCancellation) — payment vs cancellation race, exactly one succeeds, no paid-and-cancelled state; Test B (ConcurrentPaymentConfirmation) — same idempotency key, one payment, inventory consumed once, one commission per subitem; Test C (ConcurrentCancellation) — one cancellation succeeds, inventory released once; Test D (DifferentSellerSuborders) — different sellers update different subitems, both succeed; Test E (ParentOrderAggregation) — concurrent delivery updates, parent reaches delivered only after all suborders; Test F (PaymentVsFulfillment) — fulfillment before payment rejected, payment then fulfillment consistent; Test G (OrderCreationVsInventoryReservation) — competing orders for same stock, stock never oversold (reserved_quantity=1). Full suite: 443 passed, 0 failed, 0 skipped (Orders) + 76 passed (Cart). |
+| Commit hash | `a200684 test(orders): add full lifecycle PostgreSQL concurrency tests` |
+| Observations | All tests use independent SQLAlchemy engine+Session per thread, threading.Barrier(2, timeout=10) for coordination, bounded join timeout=30s, all marked with @pytest.mark.postgresql. No production code changes — all tests pass against existing implementation. Lock strategy verified correct with no deadlocks possible. db_backups/ not staged or committed. Development database untouched. Git: 18 commits ahead of origin/main. |
+
+### Implementation Entry
+
+| Field | Value |
+|-------|-------|
+| Date | 2026-11-30 |
+| Phase | Orders Unit 3c.4 — Orders Lifecycle Audit and Remaining API Requirements |
+| Completed unit | Orders Module MVP Finalization — Documentation audit and project-tracking updates |
+| Files affected | `API_SPECIFICATION.md`, `SECURITY.md`, `DEVELOPMENT_PLAN.md`, `PROGRESS.md`, `.agent/CURRENT_TASK.md`, `.agent/IMPLEMENTATION_LOG.md`, `.agent/NEXT_STEPS.md` |
+| Tests or checks | All 443 Orders tests pass (0 failed, 0 skipped) + 76 Cart tests pass. All lifecycle concurrency tests (9) pass. Documentation verified against actual router implementation — no discrepancies found. |
+| Commit hash | None yet (documentation files staged but not committed) |
+| Observations | Orders Module MVP complete. No production code changes — documentation audit only. API_SPECIFICATION.md updated to reflect actual implemented endpoints (PUT /{order_id}/status replaced by PATCH /subitems/{subitem_id}/status; POST /{order_id}/pay added). SECURITY.md updated to reflect actual authorization endpoint. DEVELOPMENT_PLAN.md Phase 4 marked complete; Payment module (retrieval/refunds) and Commission module (retrieval/payout) marked DEFERRED. PROGRESS.md updated to reflect Orders MVP complete; current phase updated to Phase 4. .agent continuity files updated. No migrations, database schema changes, or production code modifications. db_backups/ not staged or committed. Development database untouched. Git: 18 commits ahead of origin/main. |
