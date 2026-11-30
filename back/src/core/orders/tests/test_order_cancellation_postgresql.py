@@ -213,7 +213,13 @@ def _create_order_chain(session: Session, stock: int = 100) -> dict:
 
 
 def _cleanup_order_chain(session: Session, chain: dict) -> None:
-    """Delete all rows created by _create_order_chain, in FK-safe order."""
+    """Delete all rows created by _create_order_chain, in FK-safe order.
+    Commissions reference order_subitems, so delete commissions first."""
+    session.execute(
+        text("DELETE FROM commissions WHERE order_subitem_id IN "
+             "(SELECT order_subitem_id FROM order_subitems WHERE order_id = :oid)"),
+        {"oid": chain["order_id"]},
+    )
     session.execute(
         text("DELETE FROM order_subitems WHERE order_id = :oid"),
         {"oid": chain["order_id"]},
