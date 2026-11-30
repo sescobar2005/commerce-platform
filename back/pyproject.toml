@@ -44,9 +44,6 @@ line_length = 100
 [tool.pytest.ini_options.markers]
 postgresql = "Tests requiring a live PostgreSQL database"
 
-[tool.pytest.ini_options.markers]
-postgresql = "Tests requiring a live PostgreSQL database"
-
 [tool.mypy]
 python_version = "3.12"
 strict = true
