@@ -122,13 +122,16 @@
 - `POST /{cart_id}/merge/{guest_cart_id}` — Merge carts
 
 ### Order module (`/api/v1/orders/`)
-- `POST /` — Create order
+- `POST /` — Create order from cart (idempotent via Idempotency-Key header)
 - `GET /{order_id}` — Get order
 - `GET /` — List user's orders
-- `PUT /{order_id}/status` — Update status
-- `POST /{order_id}/cancel` — Cancel order
+- `POST /{order_id}/pay` — Confirm simulated payment (server-decided, idempotent via Idempotency-Key header)
+- `POST /{order_id}/cancel` — Cancel order (pending/unpaid only; releases inventory reservations)
+- `PATCH /subitems/{subitem_id}/status` — Update seller subitem fulfillment status (processing → shipped → delivered; sellers only own subitems; admin any)
 - `GET /{order_id}/items` — Order's items
 - `GET /{order_id}/subitems` — Order's sub-orders
+
+**Note**: `PUT /{order_id}/status` (documented in earlier drafts) was replaced by `PATCH /subitems/{subitem_id}/status` to provide granular seller-level fulfillment control with per-seller authorization and parent order status aggregation.
 
 ### Payment module (`/api/v1/payments/`)
 - `POST /` — Process payment (simulated)

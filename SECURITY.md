@@ -46,7 +46,7 @@ users.is_moderator BOOLEAN DEFAULT FALSE
   - `GET/PUT /api/v1/sellers/{seller_id}`: Only the owner of the `seller_id`
   - `GET/PUT /api/v1/stores/{store_id}`: Only the owner of the `store_id`
   - `GET /api/v1/admin/`: Only administrators
-  - `PUT /api/v1/orders/{order_id}/status`: Only admin or seller of the order
+  - `PATCH /api/v1/orders/subitems/{subitem_id}/status`: Only admin or seller of the subitem
 
 ### Permission checking
 - **Resource owner**: `user_id` from request == `resource.user_id`
