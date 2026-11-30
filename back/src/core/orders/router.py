@@ -29,6 +29,8 @@ from src.core.cart.exceptions import CartNotFoundError, CartOwnershipError
 from src.core.database import get_db
 from src.core.security.schemas import CurrentUser
 from src.core.orders.schemas import (
+    CancelOrderRequest,
+    CancelOrderResponse,
     OrderCreateRequest,
     OrderItemResponse,
     OrderListResponse,
@@ -271,6 +273,59 @@ def confirm_payment(
     payment_response = PaymentResponse.model_validate(result.payment)
     return JSONResponse(
         content=json.loads(payment_response.model_dump_json()),
+        status_code=status.HTTP_200_OK,
+    )
+
+
+@router.post(
+    "/{order_id}/cancel",
+    response_model=CancelOrderResponse,
+    status_code=status.HTTP_200_OK,
+    summary="Cancel a pending, unpaid order",
+    description="Cancel an order with status pending and payment_status "
+    "pending. Releases all inventory reservations. "
+    "Only the order owner or an administrator may cancel.",
+)
+def cancel_order(
+    order_id: str,
+    db=Depends(get_db),
+    current_user: CurrentUser = Depends(get_current_user),
+) -> JSONResponse:
+    """Cancel a pending, unpaid order.
+
+    Verifies ownership, validates order status, releases all inventory
+    reservations, and transitions the order and its subitems to
+    cancelled. All changes are committed in a single transaction.
+
+    Args:
+        order_id: The unique order identifier.
+        db: Database session dependency.
+        current_user: Authenticated user from JWT token.
+
+    Returns:
+        CancelOrderResponse: The cancelled order identifier and status.
+
+    Raises:
+        HTTPException: 401 if not authenticated.
+        HTTPException: 400 if order is not pending/unpaid.
+        HTTPException: 404 if order not found or not owned by user.
+        HTTPException: 500 if database error occurs.
+    """
+    if current_user is None:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Missing or invalid authorization header",
+            headers={"WWW-Authenticate": "Bearer"},
+        )
+    _validate_uuid(order_id)
+    service = OrderService(db)
+    try:
+        order = service.cancel_order(order_id, current_user)
+    except (OrderError, CartNotFoundError, CartOwnershipError) as exc:
+        raise _handle_service_error(exc)
+    cancel_response = CancelOrderResponse.model_validate(order)
+    return JSONResponse(
+        content=json.loads(cancel_response.model_dump_json()),
         status_code=status.HTTP_200_OK,
     )
 

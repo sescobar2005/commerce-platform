@@ -158,3 +158,26 @@ class PaymentResponse(BaseModel):
     @field_serializer("amount", mode="plain")
     def _serialize_amount(self, value: Decimal) -> str:
         return str(value)
+
+
+class CancelOrderRequest(BaseModel):
+    """Request schema for order cancellation.
+
+    The client supplies no cancellation reason or status — these are
+    determined server-side based on order state.
+    """
+
+    pass
+
+
+class CancelOrderResponse(BaseModel):
+    """Response schema for order cancellation.
+
+    Returns the cancelled order identifier and updated status.
+    """
+
+    model_config = {"from_attributes": True}
+
+    order_id: UUID
+    status: str
+    payment_status: str

@@ -552,6 +552,107 @@ class OrderService:
         constraint_name = OrderService._extract_constraint_name(exc)
         return constraint_name == "uq_payment_order_idempotency_key"
 
+    def cancel_order(
+        self,
+        order_id: str,
+        current_user: CurrentUser,
+    ) -> Order:
+        """Cancel a pending, unpaid order.
+
+        Implements the full transactional order cancellation flow:
+
+        1. Lock and retrieve the Order row with SELECT FOR UPDATE
+        2. Verify order ownership
+        3. Validate order is pending and unpaid
+        4. Release each order item's reserved inventory
+        5. Transition Order to cancelled
+        6. Transition all pending OrderSubitems to cancelled
+        7. Commit once and return
+
+        On any failure, rolls back the entire transaction.
+
+        Args:
+            order_id: The unique order identifier.
+            current_user: The authenticated user.
+
+        Returns:
+            The cancelled Order ORM instance.
+
+        Raises:
+            OrderNotFoundError: If the order does not exist.
+            OrderOwnershipError: If the user is not the owner or admin.
+            OrderError: If order status is not pending/unpaid,
+                or inventory release fails.
+        """
+        # Step 1: Lock and retrieve the Order row
+        order = self.order_repo.get_by_id_for_update(order_id)
+        if order is None:
+            raise OrderNotFoundError(order_id)
+
+        # Step 2: Verify ownership
+        if (
+            str(order.user_id) != current_user.user_id
+            and not current_user.is_admin
+        ):
+            raise OrderOwnershipError(order_id, current_user.user_id)
+
+        # Step 3: Validate order status
+        if order.status == "cancelled":
+            raise OrderError(f"Order {order_id} is already cancelled")
+        if order.status != "pending":
+            raise OrderError(
+                f"Order {order_id} is not in pending status "
+                f"(current: {order.status})"
+            )
+        if order.payment_status != "pending":
+            raise OrderError(
+                f"Order {order_id} payment is not pending "
+                f"(current: {order.payment_status}); "
+                "cancellation after payment is not supported"
+            )
+
+        try:
+            # Step 4: Release each item's reserved inventory
+            product_ids = sorted(
+                set(str(item.product_id) for item in order.items)
+            )
+            try:
+                products = self.product_inventory_repo.lock_products(
+                    product_ids
+                )
+            except ValueError as exc:
+                raise OrderError(
+                    f"Product not found: {product_ids[0] if product_ids else 'unknown'}"
+                ) from exc
+
+            product_map = {str(p.product_id): p for p in products}
+
+            for item in order.items:
+                product = product_map.get(str(item.product_id))
+                if product is None:
+                    raise OrderError(
+                        f"Product {item.product_id} not found"
+                    )
+                self.product_inventory_repo.release_reservation(
+                    product, item.quantity
+                )
+
+            # Step 5: Transition Order to cancelled
+            order.status = "cancelled"
+
+            # Step 6: Transition pending subitems to cancelled
+            for subitem in order.subitems:
+                if subitem.status == "pending":
+                    subitem.status = "cancelled"
+
+            # Step 7: Commit once
+            self.db.commit()
+            return order
+
+        except Exception:
+            self.db.rollback()
+            raise
+
     def get_order_by_id(
         self, order_id: str, current_user: CurrentUser
     ) -> Order:
