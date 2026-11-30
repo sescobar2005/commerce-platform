@@ -3,9 +3,9 @@
 ## Project status
 
 ### Current iteration
-- **Current phase**: 1 (Fundamentals)
+- **Current phase**: 4 (Orders and payments) — Orders MVP complete
 - **Start date**: 2026-11-16
-- **Progress**: 100% (documentation base complete; authentication module complete)
+- **Progress**: Phase 4 Orders module complete (payment retrieval, refunds, commission retrieval/payout deferred to future phases)
 
 ### Completed tasks
 
@@ -73,9 +73,9 @@
 - [ ] Implement cart module
 
 #### Phase 4 (Orders and payments)
-- [ ] Implement order module
-- [ ] Implement payment module
-- [ ] Implement commission module
+- [x] Implement order module (order creation, tracking, sub-orders, payment confirmation, cancellation, fulfillment, commissions integrated)
+- [ ] Implement payment module (payment retrieval, refunds — deferred)
+- [ ] Implement commission module (commission retrieval, payout — deferred)
 
 #### Phase 5 (Additional features)
 - [ ] Implement review module
@@ -139,7 +139,7 @@
 - All Phase 1 tasks complete
 
 #### Next week
-- Start Phase 2: Seller module implementation
+- Start Phase 5: Review module implementation (or push to GitHub if authorized)
 
 ### Progress vs plan
 - [x] On schedule
@@ -148,11 +148,10 @@
 - [x] Dependencies identified
 
 ### Decisions needing approval
-- [ ] Backend technologies specific
 - [ ] Frontend technologies (by other team)
 - [ ] Database provision
 - [ ] CI/CD configuration
 - [ ] Specific testing tools
 
 ### Documentation baseline status
-All six documents are consistent and complete. Ready to begin Phase 1 implementation.
+All six documents are consistent and complete. Orders MVP documented and complete.

@@ -99,23 +99,29 @@
 **Objective**: Implement order system with simulated payments
 
 #### Tasks
-1. **Order module** (Week 7)
-   - Order creation
-   - Order tracking
+1. **Order module** (Week 7) — **COMPLETE**
+   - Order creation from cart with inventory reservation
+   - Order tracking (get order, list orders, items, subitems)
    - Sub-orders by seller
+   - Simulated payment confirmation with inventory consumption
+   - Buyer cancellation before payment with inventory release
+   - Commission creation (10% MVP rate, one per seller subitem)
+   - Seller fulfillment transitions (processing → shipped → delivered)
+   - Parent order status aggregation
+   - Idempotency at order, payment, and commission levels
+   - All 443 unit + PostgreSQL concurrency tests passing
 
-2. **Payment module** (Week 7-8)
-   - Simulated payment processing
+2. **Payment module** (Week 7-8) — **DEFERRED** (order payment confirmation integrated into Orders; payment retrieval, refunds deferred)
    - Refund processing
+   - Payment retrieval endpoints
 
-3. **Commission module** (Week 8)
-   - Commission system
-   - Seller payment management
+3. **Commission module** (Week 8) — **DEFERRED** (commission calculation integrated into Orders payment flow; commission retrieval, payout deferred)
+   - Seller payment management (commission retrieval, mark-paid)
 
 #### Phase 4 completion criteria
-- Complete order management
-- Simulated payment system
-- Functional commission calculation
+- Complete order management (creation, payment confirmation, cancellation, fulfillment)
+- Simulated payment system (confirmation integrated into Orders; retrieval/refunds deferred)
+- Functional commission calculation (integrated into Orders payment flow; retrieval/payout deferred)
 - Complete order tracking
 
 ### Phase 5: Additional features (Weeks 9-10)
