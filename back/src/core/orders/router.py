@@ -35,8 +35,10 @@ from src.core.orders.schemas import (
     OrderResponse,
     OrderSubitemResponse,
     OrderSummaryResponse,
+    PaymentCreateRequest,
+    PaymentResponse,
 )
-from src.core.orders.services import OrderService
+from src.core.orders.services import OrderService, PaymentResult
 from src.core.orders.exceptions import (
     IdempotencyConflictError,
     InsufficientStockError,
@@ -203,6 +205,73 @@ def create_order(
     return JSONResponse(
         content=json.loads(order_response.model_dump_json()),
         status_code=response.status_code,
+    )
+
+
+@router.post(
+    "/{order_id}/pay",
+    response_model=PaymentResponse,
+    status_code=status.HTTP_200_OK,
+    summary="Confirm simulated payment for an order",
+    description="Confirm a simulated payment for an order. "
+    "The idempotency key is supplied via the Idempotency-Key header. "
+    "Returns the payment record and updated order status. "
+    "Repeated requests with the same idempotency key are idempotent.",
+)
+def confirm_payment(
+    order_id: str,
+    idempotency_key: Optional[str] = Header(
+        None, alias="Idempotency-Key"
+    ),
+    db=Depends(get_db),
+    current_user: CurrentUser = Depends(get_current_user),
+) -> JSONResponse:
+    """Confirm a simulated payment for an order.
+
+    Validates ownership, checks order and payment statuses, creates a
+    Payment record, confirms inventory consumption, and transitions the
+    order to confirmed. All changes are committed in a single
+    transaction.
+
+    The client does not supply payment success status or amount — these
+    are determined server-side. The idempotency key is received via the
+    HTTP Idempotency-Key header.
+
+    Args:
+        order_id: The unique order identifier.
+        idempotency_key: Optional client idempotency key from header.
+        db: Database session dependency.
+        current_user: Authenticated user from JWT token.
+
+    Returns:
+        PaymentResponse: The payment record and order status.
+
+    Raises:
+        HTTPException: 401 if not authenticated.
+        HTTPException: 400 if idempotency key is invalid or order/payment
+            status is not pending.
+        HTTPException: 404 if order not found or not owned by user.
+        HTTPException: 409 if idempotency conflict or insufficient stock.
+        HTTPException: 500 if database error occurs.
+    """
+    if current_user is None:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Missing or invalid authorization header",
+            headers={"WWW-Authenticate": "Bearer"},
+        )
+    _validate_uuid(order_id)
+    service = OrderService(db)
+    try:
+        result = service.confirm_payment(
+            order_id, current_user, idempotency_key
+        )
+    except (OrderError, CartNotFoundError, CartOwnershipError) as exc:
+        raise _handle_service_error(exc)
+    payment_response = PaymentResponse.model_validate(result.payment)
+    return JSONResponse(
+        content=json.loads(payment_response.model_dump_json()),
+        status_code=status.HTTP_200_OK,
     )
 
 

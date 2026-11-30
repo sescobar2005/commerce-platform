@@ -10,7 +10,7 @@ The service layer owns transaction boundaries.
 
 from typing import List, Optional
 
-from sqlalchemy.orm import Session, joinedload
+from sqlalchemy.orm import Session, joinedload, selectinload
 
 from src.core.models.order import (
     Commission,
@@ -53,6 +53,31 @@ class OrderRepository:
                 joinedload(Order.subitems),
             )
             .filter(Order.order_id == order_id)
+            .first()
+        )
+
+    def get_by_id_for_update(self, order_id: str) -> Optional[Order]:
+        """Retrieve and lock an order row with ``SELECT ... FOR UPDATE``.
+
+        Uses selectinload instead of joinedload to avoid PostgreSQL's
+        "FOR UPDATE cannot be applied to the nullable side of an outer
+        join" error. Items and subitems are loaded via separate queries
+        after the row lock is acquired.
+
+        Args:
+            order_id: The unique order identifier.
+
+        Returns:
+            The locked Order if found, None otherwise.
+        """
+        return (
+            self.db.query(Order)
+            .options(
+                selectinload(Order.items),
+                selectinload(Order.subitems),
+            )
+            .filter(Order.order_id == order_id)
+            .with_for_update()
             .first()
         )
 

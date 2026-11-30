@@ -123,3 +123,38 @@ class OrderListResponse(BaseModel):
     total: int = Field(..., ge=0)
     skip: int = Field(..., ge=0)
     limit: int = Field(..., ge=1)
+
+
+class PaymentCreateRequest(BaseModel):
+    """Request schema for simulated payment confirmation.
+
+    The client supplies no payment success status or amount — these are
+    determined server-side. The idempotency key is received via the
+    HTTP Idempotency-Key header, not the request body.
+    """
+
+    pass
+
+
+class PaymentResponse(BaseModel):
+    """Response schema for simulated payment confirmation.
+
+    Returns the created payment record and updated order status.
+    Does not expose internal identifiers such as request fingerprints.
+    """
+
+    model_config = {"from_attributes": True}
+
+    payment_id: UUID
+    order_id: UUID
+    amount: Decimal = Field(..., ge=0)
+    method: str
+    status: str
+    transaction_id: Optional[str] = None
+    processed_at: Optional[datetime] = None
+    idempotency_key: Optional[str] = None
+    created_at: datetime
+
+    @field_serializer("amount", mode="plain")
+    def _serialize_amount(self, value: Decimal) -> str:
+        return str(value)

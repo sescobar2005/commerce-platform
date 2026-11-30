@@ -9,6 +9,7 @@ commit, roll back, or refresh.
 """
 
 from dataclasses import dataclass
+from datetime import datetime, timezone
 from decimal import Decimal
 from typing import Optional
 from uuid import uuid4
@@ -23,7 +24,7 @@ from src.core.cart.exceptions import (
 from src.core.cart.repositories import CartRepository
 from src.core.database import Session
 from src.core.models.cart import Cart
-from src.core.models.order import Order, OrderItem, OrderSubitem
+from src.core.models.order import Order, OrderItem, OrderSubitem, Payment
 from src.core.models.product import Product
 from src.core.orders.exceptions import (
     IdempotencyConflictError,
@@ -39,6 +40,7 @@ from src.core.orders.repositories import (
     OrderItemRepository,
     OrderRepository,
     OrderSubitemRepository,
+    PaymentRepository,
     ProductInventoryRepository,
     StoreRepository,
 )
@@ -60,6 +62,21 @@ class OrderCreationResult:
     is_new: bool
 
 
+@dataclass(frozen=True)
+class PaymentResult:
+    """Result of simulated payment confirmation.
+
+    Attributes:
+        payment: The resulting Payment ORM instance.
+        is_new: True if the payment was newly created by the current
+            request; False if an existing compatible payment was returned
+            due to idempotency (same order, key).
+    """
+
+    payment: Payment
+    is_new: bool
+
+
 class OrderService:
     """Service for order creation from cart.
 
@@ -77,6 +94,7 @@ class OrderService:
         self.order_repo = OrderRepository(db)
         self.order_item_repo = OrderItemRepository(db)
         self.order_subitem_repo = OrderSubitemRepository(db)
+        self.payment_repo = PaymentRepository(db)
         self.product_inventory_repo = ProductInventoryRepository(db)
         self.store_repo = StoreRepository(db)
         self.cart_repo = CartRepository(db)
@@ -334,6 +352,205 @@ class OrderService:
         except Exception:
             self.db.rollback()
             raise
+
+    def confirm_payment(
+        self,
+        order_id: str,
+        current_user: CurrentUser,
+        idempotency_key: Optional[str] = None,
+    ) -> PaymentResult:
+        """Confirm a simulated payment for an order.
+
+        Implements the full transactional payment confirmation flow:
+
+        1. Validate idempotency key input
+        2. Lock and retrieve the order row with SELECT FOR UPDATE
+        3. Verify order ownership
+        4. Validate current order and payment statuses (must be pending)
+        5. Check idempotency against existing payments
+        6. Create Payment record with paid status
+        7. Lock products and call confirm_consumption() per order item
+        8. Transition Order to confirmed and payment_status to paid
+        9. Transition all pending OrderSubitems to processing
+        10. Commit once and return
+
+        On any failure, rolls back the entire transaction.
+
+        Args:
+            order_id: The unique order identifier.
+            current_user: The authenticated user.
+            idempotency_key: Optional client idempotency key.
+
+        Returns:
+            The payment result with the Payment instance and is_new flag.
+
+        Raises:
+            OrderNotFoundError: If the order does not exist.
+            OrderOwnershipError: If the user is not the owner or admin.
+            OrderError: If order/payment statuses are invalid,
+                or inventory confirmation fails.
+            IdempotencyConflictError: If the idempotency key conflicts
+                with an existing paid payment.
+        """
+        # Step 1: Validate idempotency key input
+        if idempotency_key is not None:
+            self._validate_idempotency_key(idempotency_key)
+
+        # Step 2: Lock and retrieve the Order row
+        order = self.order_repo.get_by_id_for_update(order_id)
+        if order is None:
+            raise OrderNotFoundError(order_id)
+
+        # Step 3: Verify ownership
+        if (
+            str(order.user_id) != current_user.user_id
+            and not current_user.is_admin
+        ):
+            raise OrderOwnershipError(order_id, current_user.user_id)
+
+        # Step 4: Handle already-processed orders safely
+        if order.status == "confirmed" and order.payment_status == "paid":
+            # Order already fully paid; return existing payment idempotently
+            if idempotency_key is not None:
+                existing_payment = (
+                    self.payment_repo.get_by_order_and_idempotency_key(
+                        order_id, idempotency_key
+                    )
+                )
+                if existing_payment is not None:
+                    return PaymentResult(
+                        payment=existing_payment, is_new=False
+                    )
+            # Already confirmed but no matching payment record found;
+            # this is an inconsistent state, treat as error
+            raise OrderError(
+                f"Order {order_id} is already confirmed"
+            )
+
+        if order.status != "pending":
+            raise OrderError(
+                f"Order {order_id} is not in pending status "
+                f"(current: {order.status})"
+            )
+        if order.payment_status != "pending":
+            raise OrderError(
+                f"Order {order_id} payment is not in pending status "
+                f"(current: {order.payment_status})"
+            )
+
+        # Step 5: Check idempotency against existing payments
+        saved_order_id = order_id
+        saved_user_id = str(current_user.user_id)
+
+        if idempotency_key is not None:
+            existing_payment = (
+                self.payment_repo.get_by_order_and_idempotency_key(
+                    saved_order_id, idempotency_key
+                )
+            )
+            if existing_payment is not None:
+                if existing_payment.status == "paid":
+                    return PaymentResult(
+                        payment=existing_payment, is_new=False
+                    )
+                # If payment exists but is "failed", allow retry below
+
+        try:
+            # Step 6: Create Payment record
+            payment_id = str(uuid4())
+            payment = Payment(
+                payment_id=payment_id,
+                order_id=saved_order_id,
+                amount=order.total_amount,
+                method="simulated",
+                status="paid",
+                transaction_id=f"sim-{payment_id[:12]}",
+                processed_at=datetime.now(timezone.utc),
+                idempotency_key=idempotency_key,
+            )
+            self.payment_repo.add(payment)
+
+            # Step 7: Lock products and confirm consumption per item
+            product_ids = sorted(
+                set(str(item.product_id) for item in order.items)
+            )
+            try:
+                products = self.product_inventory_repo.lock_products(
+                    product_ids
+                )
+            except ValueError as exc:
+                raise OrderError(
+                    f"Product not found: {product_ids[0] if product_ids else 'unknown'}"
+                ) from exc
+
+            product_map = {str(p.product_id): p for p in products}
+
+            for item in order.items:
+                product = product_map.get(str(item.product_id))
+                if product is None:
+                    raise OrderError(
+                        f"Product {item.product_id} not found"
+                    )
+                self.product_inventory_repo.confirm_consumption(
+                    product, item.quantity
+                )
+
+            # Step 8: Transition Order to confirmed
+            order.status = "confirmed"
+            order.payment_status = "paid"
+
+            # Step 9: Transition OrderSubitems from pending to processing
+            for subitem in order.subitems:
+                if subitem.status == "pending":
+                    subitem.status = "processing"
+
+            # Step 10: Commit once
+            self.db.commit()
+            return PaymentResult(payment=payment, is_new=True)
+
+        except IntegrityError as exc:
+            self.db.rollback()
+            if (
+                idempotency_key is not None
+                and self._is_payment_idempotency_constraint_violation(exc)
+            ):
+                existing_payment = (
+                    self.payment_repo.get_by_order_and_idempotency_key(
+                        saved_order_id, idempotency_key
+                    )
+                )
+                if existing_payment is not None:
+                    if existing_payment.status == "paid":
+                        return PaymentResult(
+                            payment=existing_payment, is_new=False
+                        )
+                    raise IdempotencyConflictError(
+                        f"Payment idempotency key '{idempotency_key}' "
+                        f"conflicts with existing payment "
+                        f"{existing_payment.payment_id}"
+                    ) from exc
+            raise
+
+        except Exception:
+            self.db.rollback()
+            raise
+
+    @staticmethod
+    def _is_payment_idempotency_constraint_violation(
+        exc: IntegrityError,
+    ) -> bool:
+        """Check if the IntegrityError is from the payment idempotency
+        unique constraint.
+
+        Args:
+            exc: The IntegrityError raised by the database driver.
+
+        Returns:
+            True if the error is positively identified as the payment
+            idempotency unique constraint violation, False otherwise.
+        """
+        constraint_name = OrderService._extract_constraint_name(exc)
+        return constraint_name == "uq_payment_order_idempotency_key"
 
     def get_order_by_id(
         self, order_id: str, current_user: CurrentUser
