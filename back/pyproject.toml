@@ -41,11 +41,8 @@ target-version = ['py312']
 profile = "black"
 line_length = 100
 
-[tool.pytest.ini_options]
-testpaths = ["tests", "src"]
-asyncio_mode = "auto"
-pythonpath = ["."]
-addopts = "-v --cov=src --cov-report=term-missing"
+[tool.pytest.ini_options.markers]
+postgresql = "Tests requiring a live PostgreSQL database"
 
 [tool.pytest.ini_options.markers]
 postgresql = "Tests requiring a live PostgreSQL database"

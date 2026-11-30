@@ -13,19 +13,42 @@ from src.core.database import create_db_engine
 from src.core.config import settings
 
 
+import pytest
+from sqlalchemy import create_engine, text
+from sqlalchemy.engine import make_url
+from sqlalchemy.orm import Session
+
+from src.core.database import create_db_engine
+from src.core.config import settings
+
+
 def validate_database_url(database_url: str) -> None:
-    """Validate that the database URL is not pointing to the development database.
+    """Validate that the database URL is for the test database only.
+
+    Uses SQLAlchemy's URL parsing to properly parse the URL and inspect
+    the database name, rather than relying on substring matching.
 
     Args:
         database_url: The database URL to validate.
 
     Raises:
-        ValueError: If the database URL contains 'plataforma_comercio_dev'.
+        ValueError: If the URL is missing, malformed, or targets any
+            database other than ``plataforma_comercio_test``.
     """
-    if "plataforma_comercio_dev" in database_url:
+    if not database_url:
+        raise ValueError("Database URL is required")
+
+    try:
+        parsed = make_url(database_url)
+    except Exception as exc:
         raise ValueError(
-            f"Refusing to connect to development database: {database_url}. "
-            "Use plataform_comercio_test for tests."
+            f"Invalid database URL: {type(exc).__name__}"
+        ) from exc
+
+    if parsed.database != "plataforma_comercio_test":
+        raise ValueError(
+            f"Database must be 'plataforma_comercio_test', "
+            f"got: {parsed.database}"
         )
 
 
@@ -68,6 +91,7 @@ def db_session():
     engine = create_db_engine(database_url)
     session = Session(engine)
     try:
+        validate_database_connection(session)
         yield session
     finally:
         session.close()
