@@ -10,7 +10,7 @@ commit, roll back, or refresh.
 
 from dataclasses import dataclass
 from datetime import datetime, timezone
-from decimal import Decimal
+from decimal import Decimal, ROUND_HALF_UP
 from typing import Optional
 from uuid import uuid4
 
@@ -24,7 +24,13 @@ from src.core.cart.exceptions import (
 from src.core.cart.repositories import CartRepository
 from src.core.database import Session
 from src.core.models.cart import Cart
-from src.core.models.order import Order, OrderItem, OrderSubitem, Payment
+from src.core.models.order import (
+    Commission,
+    Order,
+    OrderItem,
+    OrderSubitem,
+    Payment,
+)
 from src.core.models.product import Product
 from src.core.orders.exceptions import (
     IdempotencyConflictError,
@@ -37,6 +43,7 @@ from src.core.orders.exceptions import (
 )
 from src.core.orders.fingerprint import generate_cart_fingerprint
 from src.core.orders.repositories import (
+    CommissionRepository,
     OrderItemRepository,
     OrderRepository,
     OrderSubitemRepository,
@@ -95,6 +102,7 @@ class OrderService:
         self.order_item_repo = OrderItemRepository(db)
         self.order_subitem_repo = OrderSubitemRepository(db)
         self.payment_repo = PaymentRepository(db)
+        self.commission_repo = CommissionRepository(db)
         self.product_inventory_repo = ProductInventoryRepository(db)
         self.store_repo = StoreRepository(db)
         self.cart_repo = CartRepository(db)
@@ -504,6 +512,28 @@ class OrderService:
                 if subitem.status == "pending":
                     subitem.status = "processing"
 
+            # Step 9.5: Create commissions for each subitem
+            COMMISSION_RATE = Decimal("0.10")
+            for subitem in order.subitems:
+                existing_commission = (
+                    self.commission_repo.get_by_order_subitem_id(
+                        str(subitem.order_subitem_id)
+                    )
+                )
+                if existing_commission is not None:
+                    continue
+                commission_amount = (
+                    Decimal(str(subitem.subtotal)) * COMMISSION_RATE
+                ).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+                commission = Commission(
+                    commission_id=str(uuid4()),
+                    seller_id=str(subitem.seller_id),
+                    order_subitem_id=str(subitem.order_subitem_id),
+                    amount=commission_amount,
+                    status="pending",
+                )
+                self.commission_repo.add(commission)
+
             # Step 10: Commit once
             self.db.commit()
             return PaymentResult(payment=payment, is_new=True)
@@ -529,6 +559,21 @@ class OrderService:
                         f"conflicts with existing payment "
                         f"{existing_payment.payment_id}"
                     ) from exc
+            if self._is_commission_constraint_violation(exc):
+                # Commission already exists for this subitem;
+                # this can only happen under a race condition that the
+                # order row lock should prevent. Treat as idempotent replay.
+                existing_payment = (
+                    self.payment_repo.get_by_order_and_idempotency_key(
+                        saved_order_id, idempotency_key
+                    )
+                    if idempotency_key is not None
+                    else None
+                )
+                if existing_payment is not None:
+                    return PaymentResult(
+                        payment=existing_payment, is_new=False
+                    )
             raise
 
         except Exception:
@@ -551,6 +596,23 @@ class OrderService:
         """
         constraint_name = OrderService._extract_constraint_name(exc)
         return constraint_name == "uq_payment_order_idempotency_key"
+
+    @staticmethod
+    def _is_commission_constraint_violation(
+        exc: IntegrityError,
+    ) -> bool:
+        """Check if the IntegrityError is from the commission
+        uniqueness constraint (uq_commission_order_subitem).
+
+        Args:
+            exc: The IntegrityError raised by the database driver.
+
+        Returns:
+            True if the error is positively identified as the
+            commission order_subitem uniqueness violation, False otherwise.
+        """
+        constraint_name = OrderService._extract_constraint_name(exc)
+        return constraint_name == "uq_commission_order_subitem"
 
     def cancel_order(
         self,
