@@ -22,9 +22,7 @@ from sqlalchemy import (
     DateTime,
     ForeignKey,
     Integer,
-    Index,
     String,
-    UniqueConstraint,
     func,
 )
 from sqlalchemy.orm import Mapped, mapped_column, relationship
@@ -55,12 +53,21 @@ class ProductReview(Base):
         index=True,
         comment="Product being reviewed",
     )
+    product: Mapped["Product"] = relationship(
+        "Product",
+        back_populates="product_reviews",
+        foreign_keys=[product_id],
+    )
     user_id: Mapped[uuid.UUID] = mapped_column(
         String(36),
         ForeignKey("users.user_id", ondelete="RESTRICT"),
         nullable=False,
         index=True,
         comment="User who wrote the review",
+    )
+    user: Mapped["User"] = relationship(
+        "User",
+        foreign_keys=[user_id],
     )
     order_id: Mapped[uuid.UUID] = mapped_column(
         String(36),
@@ -101,7 +108,7 @@ class ProductReview(Base):
     status: Mapped[str] = mapped_column(
         String(20),
         nullable=False,
-        server_default="published",
+        default="published",
         comment="Review publication status",
     )
     is_verified_purchase: Mapped[bool] = mapped_column(
@@ -129,53 +136,11 @@ class ProductReview(Base):
         comment="Timestamp when the review was logically deleted",
     )
 
-    # Table-level constraints and indexes
-    __table_args__ = (
-        CheckConstraint(
-            "rating >= 1 AND rating <= 5",
-            name="chk_product_review_rating_range",
-        ),
-        CheckConstraint(
-            "status IN ('published','hidden','deleted')",
-            name="chk_product_review_status",
-        ),
-        UniqueConstraint(
-            "product_id",
-            "user_id",
-            name="uq_product_review_product_user",
-        ),
-        Index("ix_product_reviews_product_id", "product_id"),
-        Index("ix_product_reviews_user_id", "user_id"),
-        Index("ix_product_reviews_status", "status"),
-        Index("ix_product_reviews_verified", "is_verified_purchase"),
-    )
-
-    # Relationships
-    product: Mapped["Product"] = relationship(
-        "Product",
-        back_populates="product_reviews",
-        foreign_keys=[product_id],
-    )
-    user: Mapped["User"] = relationship(
-        "User",
-        back_populates="product_reviews",
-        foreign_keys=[user_id],
-    )
-    order: Mapped["Order"] = relationship(
-        "Order",
-        back_populates="product_reviews",
-        foreign_keys=[order_id],
-    )
-    order_item: Mapped["OrderItem"] = relationship(
-        "OrderItem",
-        back_populates="product_reviews",
-        foreign_keys=[order_item_id],
-    )
-    order_subitem: Mapped["OrderSubitem"] = relationship(
-        "OrderSubitem",
-        back_populates="product_reviews",
-        foreign_keys=[order_subitem_id],
-    )
+    products = relationship("Product", back_populates="product_reviews")
+    users = relationship("User", back_populates="product_reviews")
+    orders = relationship("Order", back_populates="product_reviews")
+    order_items = relationship("OrderItem", back_populates="product_reviews")
+    order_subitems = relationship("OrderSubitem", back_populates="product_reviews")
     reports: Mapped[List["ProductReviewReport"]] = relationship(
         "ProductReviewReport",
         back_populates="product_review",
@@ -264,7 +229,7 @@ class StoreReview(Base):
     status: Mapped[str] = mapped_column(
         String(20),
         nullable=False,
-        server_default="published",
+        default="published",
         comment="Review publication status",
     )
     is_verified_purchase: Mapped[bool] = mapped_column(
@@ -292,28 +257,6 @@ class StoreReview(Base):
         comment="Timestamp when the review was logically deleted",
     )
 
-    # Table-level constraints and indexes
-    __table_args__ = (
-        CheckConstraint(
-            "rating >= 1 AND rating <= 5",
-            name="chk_store_review_rating_range",
-        ),
-        CheckConstraint(
-            "status IN ('published','hidden','deleted')",
-            name="chk_store_review_status",
-        ),
-        UniqueConstraint(
-            "store_id",
-            "user_id",
-            name="uq_store_review_store_user",
-        ),
-        Index("ix_store_reviews_store_id", "store_id"),
-        Index("ix_store_reviews_user_id", "user_id"),
-        Index("ix_store_reviews_status", "status"),
-        Index("ix_store_reviews_verified", "is_verified_purchase"),
-    )
-
-    # Relationships
     store: Mapped["Store"] = relationship(
         "Store",
         back_populates="store_reviews",
@@ -321,7 +264,6 @@ class StoreReview(Base):
     )
     user: Mapped["User"] = relationship(
         "User",
-        back_populates="store_reviews",
         foreign_keys=[user_id],
     )
     order: Mapped["Order"] = relationship(
@@ -361,12 +303,7 @@ class StoreReview(Base):
 
 
 class ProductReviewResponse(Base):
-    """Seller response to a product review.
-
-    One response per product review. Responses are public and appear
-    immediately below their review. Sellers can edit responses for 30
-    days after creation and can logically delete them at any time.
-    """
+    """Response to a product review by a seller."""
 
     __tablename__ = "product_review_responses"
 
@@ -398,7 +335,7 @@ class ProductReviewResponse(Base):
     status: Mapped[str] = mapped_column(
         String(20),
         nullable=False,
-        server_default="published",
+        default="published",
         comment="Response publication status",
     )
     created_at: Mapped[datetime] = mapped_column(
@@ -410,7 +347,6 @@ class ProductReviewResponse(Base):
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
         server_default=func.now(),
-        onupdate=func.now(),
         nullable=False,
         comment="Timestamp when the response was last updated",
     )
@@ -420,22 +356,6 @@ class ProductReviewResponse(Base):
         comment="Timestamp when the response was logically deleted",
     )
 
-    # Table-level constraints and indexes
-    __table_args__ = (
-        CheckConstraint(
-            "status IN ('published','hidden','deleted')",
-            name="chk_product_review_response_status",
-        ),
-        UniqueConstraint(
-            "product_review_id",
-            name="uq_product_review_response_review",
-        ),
-        Index("ix_product_review_responses_review_id", "product_review_id"),
-        Index("ix_product_review_responses_seller_id", "seller_id"),
-        Index("ix_product_review_responses_status", "status"),
-    )
-
-    # Relationships
     product_review: Mapped["ProductReview"] = relationship(
         "ProductReview",
         back_populates="response",
@@ -460,8 +380,7 @@ class StoreReviewResponse(Base):
     """Seller response to a store review.
 
     One response per store review. Responses are public and appear
-    immediately below their review. Sellers can edit responses for 30
-    days after creation and can logically delete them at any time.
+    immediately below their review.
     """
 
     __tablename__ = "store_review_responses"
@@ -494,7 +413,7 @@ class StoreReviewResponse(Base):
     status: Mapped[str] = mapped_column(
         String(20),
         nullable=False,
-        server_default="published",
+        default="published",
         comment="Response publication status",
     )
     created_at: Mapped[datetime] = mapped_column(
@@ -506,7 +425,6 @@ class StoreReviewResponse(Base):
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
         server_default=func.now(),
-        onupdate=func.now(),
         nullable=False,
         comment="Timestamp when the response was last updated",
     )
@@ -516,22 +434,6 @@ class StoreReviewResponse(Base):
         comment="Timestamp when the response was logically deleted",
     )
 
-    # Table-level constraints and indexes
-    __table_args__ = (
-        CheckConstraint(
-            "status IN ('published','hidden','deleted')",
-            name="chk_store_review_response_status",
-        ),
-        UniqueConstraint(
-            "store_review_id",
-            name="uq_store_review_response_review",
-        ),
-        Index("ix_store_review_responses_review_id", "store_review_id"),
-        Index("ix_store_review_responses_seller_id", "seller_id"),
-        Index("ix_store_review_responses_status", "status"),
-    )
-
-    # Relationships
     store_review: Mapped["StoreReview"] = relationship(
         "StoreReview",
         back_populates="response",
@@ -594,7 +496,7 @@ class ProductReviewReport(Base):
     status: Mapped[str] = mapped_column(
         String(20),
         nullable=False,
-        server_default="pending",
+        default="pending",
         comment="Report processing status",
     )
     created_at: Mapped[datetime] = mapped_column(
@@ -604,27 +506,6 @@ class ProductReviewReport(Base):
         comment="Timestamp when the report was created",
     )
 
-    # Table-level constraints and indexes
-    __table_args__ = (
-        CheckConstraint(
-            "reason IN ('offensive','spam','false_info','conflict_of_interest','irrelevant','other')",
-            name="chk_product_review_report_reason",
-        ),
-        CheckConstraint(
-            "status IN ('pending','accepted','rejected')",
-            name="chk_product_review_report_status",
-        ),
-        UniqueConstraint(
-            "product_review_id",
-            "reporter_id",
-            name="uq_product_review_report_review_reporter",
-        ),
-        Index("ix_product_review_reports_review_id", "product_review_id"),
-        Index("ix_product_review_reports_reporter_id", "reporter_id"),
-        Index("ix_product_review_reports_status", "status"),
-    )
-
-    # Relationships
     product_review: Mapped["ProductReview"] = relationship(
         "ProductReview",
         back_populates="reports",
@@ -687,7 +568,7 @@ class StoreReviewReport(Base):
     status: Mapped[str] = mapped_column(
         String(20),
         nullable=False,
-        server_default="pending",
+        default="pending",
         comment="Report processing status",
     )
     created_at: Mapped[datetime] = mapped_column(
@@ -697,27 +578,6 @@ class StoreReviewReport(Base):
         comment="Timestamp when the report was created",
     )
 
-    # Table-level constraints and indexes
-    __table_args__ = (
-        CheckConstraint(
-            "reason IN ('offensive','spam','false_info','conflict_of_interest','irrelevant','other')",
-            name="chk_store_review_report_reason",
-        ),
-        CheckConstraint(
-            "status IN ('pending','accepted','rejected')",
-            name="chk_store_review_report_status",
-        ),
-        UniqueConstraint(
-            "store_review_id",
-            "reporter_id",
-            name="uq_store_review_report_review_reporter",
-        ),
-        Index("ix_store_review_reports_review_id", "store_review_id"),
-        Index("ix_store_review_reports_reporter_id", "reporter_id"),
-        Index("ix_store_review_reports_status", "status"),
-    )
-
-    # Relationships
     store_review: Mapped["StoreReview"] = relationship(
         "StoreReview",
         back_populates="reports",
@@ -755,9 +615,7 @@ class ProductReviewResponseReport(Base):
     )
     product_review_response_id: Mapped[uuid.UUID] = mapped_column(
         String(36),
-        ForeignKey(
-            "product_review_responses.response_id", ondelete="CASCADE"
-        ),
+        ForeignKey("product_review_responses.response_id", ondelete="CASCADE"),
         nullable=False,
         index=True,
         comment="Product review response being reported",
@@ -782,7 +640,7 @@ class ProductReviewResponseReport(Base):
     status: Mapped[str] = mapped_column(
         String(20),
         nullable=False,
-        server_default="pending",
+        default="pending",
         comment="Report processing status",
     )
     created_at: Mapped[datetime] = mapped_column(
@@ -792,32 +650,6 @@ class ProductReviewResponseReport(Base):
         comment="Timestamp when the report was created",
     )
 
-    # Table-level constraints and indexes
-    __table_args__ = (
-        CheckConstraint(
-            "reason IN ('offensive','spam','false_info','conflict_of_interest','irrelevant','other')",
-            name="chk_product_review_response_report_reason",
-        ),
-        CheckConstraint(
-            "status IN ('pending','accepted','rejected')",
-            name="chk_product_review_response_report_status",
-        ),
-        UniqueConstraint(
-            "product_review_response_id",
-            "reporter_id",
-            name="uq_product_review_response_report_response_reporter",
-        ),
-        Index(
-            "ix_product_review_response_reports_response_id",
-            "product_review_response_id",
-        ),
-        Index("ix_product_review_response_reports_reporter_id", "reporter_id"),
-        Index(
-            "ix_product_review_response_reports_status", "status"
-        ),
-    )
-
-    # Relationships
     product_review_response: Mapped["ProductReviewResponse"] = relationship(
         "ProductReviewResponse",
         back_populates="reports",
@@ -855,9 +687,7 @@ class StoreReviewResponseReport(Base):
     )
     store_review_response_id: Mapped[uuid.UUID] = mapped_column(
         String(36),
-        ForeignKey(
-            "store_review_responses.response_id", ondelete="CASCADE"
-        ),
+        ForeignKey("store_review_responses.response_id", ondelete="CASCADE"),
         nullable=False,
         index=True,
         comment="Store review response being reported",
@@ -882,7 +712,7 @@ class StoreReviewResponseReport(Base):
     status: Mapped[str] = mapped_column(
         String(20),
         nullable=False,
-        server_default="pending",
+        default="pending",
         comment="Report processing status",
     )
     created_at: Mapped[datetime] = mapped_column(
@@ -892,32 +722,6 @@ class StoreReviewResponseReport(Base):
         comment="Timestamp when the report was created",
     )
 
-    # Table-level constraints and indexes
-    __table_args__ = (
-        CheckConstraint(
-            "reason IN ('offensive','spam','false_info','conflict_of_interest','irrelevant','other')",
-            name="chk_store_review_response_report_reason",
-        ),
-        CheckConstraint(
-            "status IN ('pending','accepted','rejected')",
-            name="chk_store_review_response_report_status",
-        ),
-        UniqueConstraint(
-            "store_review_response_id",
-            "reporter_id",
-            name="uq_store_review_response_report_response_reporter",
-        ),
-        Index(
-            "ix_store_review_response_reports_response_id",
-            "store_review_response_id",
-        ),
-        Index("ix_store_review_response_reports_reporter_id", "reporter_id"),
-        Index(
-            "ix_store_review_response_reports_status", "status"
-        ),
-    )
-
-    # Relationships
     store_review_response: Mapped["StoreReviewResponse"] = relationship(
         "StoreReviewResponse",
         back_populates="reports",
@@ -976,7 +780,7 @@ class ProductReviewAppeal(Base):
     status: Mapped[str] = mapped_column(
         String(20),
         nullable=False,
-        server_default="pending",
+        default="pending",
         comment="Appeal processing status",
     )
     reviewed_by: Mapped[Optional[uuid.UUID]] = mapped_column(
@@ -998,23 +802,6 @@ class ProductReviewAppeal(Base):
         comment="Timestamp when the appeal was created",
     )
 
-    # Table-level constraints and indexes
-    __table_args__ = (
-        CheckConstraint(
-            "status IN ('pending','upheld','overturned')",
-            name="chk_product_review_appeal_status",
-        ),
-        UniqueConstraint(
-            "product_review_id",
-            name="uq_product_review_appeal_review",
-        ),
-        Index("ix_product_review_appeals_review_id", "product_review_id"),
-        Index("ix_product_review_appeals_appellant_id", "appellant_id"),
-        Index("ix_product_review_appeals_status", "status"),
-        Index("ix_product_review_appeals_reviewed_by", "reviewed_by"),
-    )
-
-    # Relationships
     product_review: Mapped["ProductReview"] = relationship(
         "ProductReview",
         back_populates="appeals",
@@ -1027,7 +814,7 @@ class ProductReviewAppeal(Base):
     )
     reviewed_by_user: Mapped[Optional["User"]] = relationship(
         "User",
-        back_populates="product_review_appeals_decided",
+        back_populates="product_review_appeals",
         foreign_keys=[reviewed_by],
     )
 
@@ -1078,7 +865,7 @@ class StoreReviewAppeal(Base):
     status: Mapped[str] = mapped_column(
         String(20),
         nullable=False,
-        server_default="pending",
+        default="pending",
         comment="Appeal processing status",
     )
     reviewed_by: Mapped[Optional[uuid.UUID]] = mapped_column(
@@ -1100,23 +887,6 @@ class StoreReviewAppeal(Base):
         comment="Timestamp when the appeal was created",
     )
 
-    # Table-level constraints and indexes
-    __table_args__ = (
-        CheckConstraint(
-            "status IN ('pending','upheld','overturned')",
-            name="chk_store_review_appeal_status",
-        ),
-        UniqueConstraint(
-            "store_review_id",
-            name="uq_store_review_appeal_review",
-        ),
-        Index("ix_store_review_appeals_review_id", "store_review_id"),
-        Index("ix_store_review_appeals_appellant_id", "appellant_id"),
-        Index("ix_store_review_appeals_status", "status"),
-        Index("ix_store_review_appeals_reviewed_by", "reviewed_by"),
-    )
-
-    # Relationships
     store_review: Mapped["StoreReview"] = relationship(
         "StoreReview",
         back_populates="appeals",
@@ -1129,7 +899,7 @@ class StoreReviewAppeal(Base):
     )
     reviewed_by_user: Mapped[Optional["User"]] = relationship(
         "User",
-        back_populates="store_review_appeals_decided",
+        back_populates="store_review_appeals",
         foreign_keys=[reviewed_by],
     )
 
@@ -1160,9 +930,7 @@ class ProductReviewResponseAppeal(Base):
     )
     product_review_response_id: Mapped[uuid.UUID] = mapped_column(
         String(36),
-        ForeignKey(
-            "product_review_responses.response_id", ondelete="CASCADE"
-        ),
+        ForeignKey("product_review_responses.response_id", ondelete="CASCADE"),
         nullable=False,
         index=True,
         comment="Product review response being appealed",
@@ -1182,7 +950,7 @@ class ProductReviewResponseAppeal(Base):
     status: Mapped[str] = mapped_column(
         String(20),
         nullable=False,
-        server_default="pending",
+        default="pending",
         comment="Appeal processing status",
     )
     reviewed_by: Mapped[Optional[uuid.UUID]] = mapped_column(
@@ -1204,33 +972,6 @@ class ProductReviewResponseAppeal(Base):
         comment="Timestamp when the appeal was created",
     )
 
-    # Table-level constraints and indexes
-    __table_args__ = (
-        CheckConstraint(
-            "status IN ('pending','upheld','overturned')",
-            name="chk_product_review_response_appeal_status",
-        ),
-        UniqueConstraint(
-            "product_review_response_id",
-            name="uq_product_review_response_appeal_response",
-        ),
-        Index(
-            "ix_product_review_response_appeals_response_id",
-            "product_review_response_id",
-        ),
-        Index(
-            "ix_product_review_response_appeals_appellant_id",
-            "appellant_id",
-        ),
-        Index(
-            "ix_product_review_response_appeals_status", "status"
-        ),
-        Index(
-            "ix_product_review_response_appeals_reviewed_by", "reviewed_by"
-        ),
-    )
-
-    # Relationships
     product_review_response: Mapped["ProductReviewResponse"] = relationship(
         "ProductReviewResponse",
         back_populates="appeals",
@@ -1243,7 +984,7 @@ class ProductReviewResponseAppeal(Base):
     )
     reviewed_by_user: Mapped[Optional["User"]] = relationship(
         "User",
-        back_populates="product_review_response_appeals_decided",
+        back_populates="product_review_response_appeals",
         foreign_keys=[reviewed_by],
     )
 
@@ -1274,9 +1015,7 @@ class StoreReviewResponseAppeal(Base):
     )
     store_review_response_id: Mapped[uuid.UUID] = mapped_column(
         String(36),
-        ForeignKey(
-            "store_review_responses.response_id", ondelete="CASCADE"
-        ),
+        ForeignKey("store_review_responses.response_id", ondelete="CASCADE"),
         nullable=False,
         index=True,
         comment="Store review response being appealed",
@@ -1296,7 +1035,7 @@ class StoreReviewResponseAppeal(Base):
     status: Mapped[str] = mapped_column(
         String(20),
         nullable=False,
-        server_default="pending",
+        default="pending",
         comment="Appeal processing status",
     )
     reviewed_by: Mapped[Optional[uuid.UUID]] = mapped_column(
@@ -1318,33 +1057,6 @@ class StoreReviewResponseAppeal(Base):
         comment="Timestamp when the appeal was created",
     )
 
-    # Table-level constraints and indexes
-    __table_args__ = (
-        CheckConstraint(
-            "status IN ('pending','upheld','overturned')",
-            name="chk_store_review_response_appeal_status",
-        ),
-        UniqueConstraint(
-            "store_review_response_id",
-            name="uq_store_review_response_appeal_response",
-        ),
-        Index(
-            "ix_store_review_response_appeals_response_id",
-            "store_review_response_id",
-        ),
-        Index(
-            "ix_store_review_response_appeals_appellant_id",
-            "appellant_id",
-        ),
-        Index(
-            "ix_store_review_response_appeals_status", "status"
-        ),
-        Index(
-            "ix_store_review_response_appeals_reviewed_by", "reviewed_by"
-        ),
-    )
-
-    # Relationships
     store_review_response: Mapped["StoreReviewResponse"] = relationship(
         "StoreReviewResponse",
         back_populates="appeals",
@@ -1357,7 +1069,7 @@ class StoreReviewResponseAppeal(Base):
     )
     reviewed_by_user: Mapped[Optional["User"]] = relationship(
         "User",
-        back_populates="store_review_response_appeals_decided",
+        back_populates="store_review_response_appeals",
         foreign_keys=[reviewed_by],
     )
 

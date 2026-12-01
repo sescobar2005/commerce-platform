@@ -147,6 +147,13 @@ class Product(Base):
         back_populates="products",
         foreign_keys=[category_id],
     )
+    order_items: Mapped[List["OrderItem"]] = relationship(
+        "OrderItem",
+    )
+    product_reviews: Mapped[List["ProductReview"]] = relationship(
+        "ProductReview",
+        back_populates="product",
+    )
 
     def __repr__(self) -> str:
         return f"<Product(product_id={self.product_id}, name={self.name}, sku={self.sku})>"

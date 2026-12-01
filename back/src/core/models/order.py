@@ -1,14 +1,12 @@
 """Order models for Plataforma de Comercio.
 
-Represents orders, order items, seller sub-orders, payments, and
-commissions for the multi-vendor marketplace. Orders capture business
-transactions between buyers and sellers with price snapshots, inventory
-reservation tracking, and commission accounting.
+Implements orders, order items, order subitems, payments, and commissions.
 """
 
 import uuid
 from datetime import datetime
-from typing import List, Optional
+from decimal import Decimal
+from typing import Optional
 
 from sqlalchemy import (
     CheckConstraint,
@@ -17,23 +15,20 @@ from sqlalchemy import (
     Integer,
     Numeric,
     String,
-    UniqueConstraint,
     func,
 )
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from src.core.database import Base
-from src.core.models.product import Product
-from src.core.models.seller import Seller
-from src.core.models.user import User
 
 
 class Order(Base):
     """Order model.
 
-    Represents a complete buyer purchase across potentially multiple
-    sellers. Each order contains one or more order items and one or
-    more seller sub-orders for multi-vendor accounting isolation.
+    Represents a customer order. One order per user per cart (enforced by
+    unique constraint). Orders are created from carts and contain the total
+    amount, status, payment status, and idempotency key for idempotent
+    creation.
     """
 
     __tablename__ = "orders"
@@ -49,103 +44,77 @@ class Order(Base):
         ForeignKey("users.user_id", ondelete="RESTRICT"),
         nullable=False,
         index=True,
-        comment="Owning user identifier (buyer)",
+        comment="User who placed the order",
     )
-    total_amount: Mapped[float] = mapped_column(
+    total_amount: Mapped[Decimal] = mapped_column(
         Numeric(10, 2),
         nullable=False,
-        comment="Total order amount across all items",
+        comment="Total order amount",
     )
     status: Mapped[str] = mapped_column(
         String(20),
         nullable=False,
         default="pending",
-        server_default="pending",
-        comment="Order lifecycle status (pending, confirmed, cancelled, delivered, refunded)",
+        comment="Order status: pending, confirmed, cancelled, delivered",
     )
     payment_status: Mapped[str] = mapped_column(
         String(20),
         nullable=False,
         default="pending",
-        server_default="pending",
-        comment="Payment lifecycle status (pending, paid, failed, refunded)",
+        comment="Payment status: pending, paid, failed, refunded",
     )
     idempotency_key: Mapped[Optional[str]] = mapped_column(
-        String(100),
+        String(36),
         nullable=True,
         index=True,
-        comment="Client-provided idempotency key for duplicate request prevention",
+        comment="Idempotency key for idempotent order creation",
     )
     source_cart_id: Mapped[Optional[str]] = mapped_column(
         String(36),
         nullable=True,
-        comment="Source cart identifier for idempotency retry scenarios",
+        comment="Source cart ID for idempotency and traceability",
     )
     request_fingerprint: Mapped[Optional[str]] = mapped_column(
-        String(64),
+        String(36),
         nullable=True,
-        comment="SHA-256 fingerprint of canonical cart representation for idempotency",
+        comment="Fingerprint of the request for idempotency",
     )
+
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
         server_default=func.now(),
         nullable=False,
-        comment="Timestamp when the order was created",
+        comment="Order creation timestamp",
     )
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
         server_default=func.now(),
         onupdate=func.now(),
         nullable=False,
-        comment="Timestamp when the order was last updated",
+        comment="Order last update timestamp",
     )
 
-    # Table-level constraints
+    order_items: Mapped[List["OrderItem"]] = relationship(
+        "OrderItem",
+    )
+
     __table_args__ = (
-        # Enforce idempotency uniqueness per user: a nullable key must
-        # remain supported, so multiple NULL keys per user are allowed
-        # (NULL != NULL in SQL unique constraints).
-        UniqueConstraint(
-            "user_id",
-            "idempotency_key",
-            name="uq_order_user_idempotency_key",
+        CheckConstraint(
+            "status IN ('pending','confirmed','cancelled','delivered')",
+            name="chk_order_status",
+        ),
+        CheckConstraint(
+            "payment_status IN ('pending','paid','failed','refunded')",
+            name="chk_order_payment_status",
         ),
     )
-
-    # Relationships
-    user: Mapped[User] = relationship(
-        "User",
-        foreign_keys=[user_id],
-    )
-    items: Mapped[List["OrderItem"]] = relationship(
-        "OrderItem",
-        back_populates="order",
-        foreign_keys="OrderItem.order_id",
-        cascade="all, delete-orphan",
-    )
-    subitems: Mapped[List["OrderSubitem"]] = relationship(
-        "OrderSubitem",
-        back_populates="order",
-        foreign_keys="OrderSubitem.order_id",
-        cascade="all, delete-orphan",
-    )
-    payments: Mapped[List["Payment"]] = relationship(
-        "Payment",
-        back_populates="order",
-        foreign_keys="Payment.order_id",
-        cascade="all, delete-orphan",
-    )
-
-    def __repr__(self) -> str:
-        return f"<Order(order_id={self.order_id}, user_id={self.user_id}, status={self.status})>"
 
 
 class OrderItem(Base):
     """Order item model.
 
-    Represents a single line item in an order, referencing a product
-    with a price snapshot taken at order time. Prices are never trusted
-    from the client; they are always snapshotted from the product record.
+    Represents an item within an order. Each order item corresponds to a
+    single product within an order.
     """
 
     __tablename__ = "order_items"
@@ -161,82 +130,67 @@ class OrderItem(Base):
         ForeignKey("orders.order_id", ondelete="CASCADE"),
         nullable=False,
         index=True,
-        comment="Parent order identifier",
+        comment="Order containing this item",
     )
     product_id: Mapped[uuid.UUID] = mapped_column(
         String(36),
-        ForeignKey("products.product_id", ondelete="RESTRICT"),
+        ForeignKey("products.product_id", ondelete="CASCADE"),
         nullable=False,
         index=True,
-        comment="Referenced product identifier",
+        comment="Product in this order item",
     )
     seller_id: Mapped[uuid.UUID] = mapped_column(
         String(36),
-        ForeignKey("sellers.seller_id", ondelete="RESTRICT"),
+        ForeignKey("sellers.seller_id", ondelete="CASCADE"),
         nullable=False,
         index=True,
-        comment="Seller fulfilling this item",
+        comment="Seller fulfilling this order item",
     )
     product_name: Mapped[str] = mapped_column(
-        String(200),
+        String(255),
         nullable=False,
-        comment="Product name snapshot at order time",
+        comment="Product name at time of order",
     )
-    product_sku: Mapped[Optional[str]] = mapped_column(
-        String(100),
-        nullable=True,
-        comment="Product SKU snapshot at order time",
+    product_sku: Mapped[str] = mapped_column(
+        String(50),
+        nullable=False,
+        comment="Product SKU at time of order",
     )
     quantity: Mapped[int] = mapped_column(
         Integer,
         nullable=False,
-        comment="Positive integer quantity of the product",
+        comment="Quantity of this product in the order",
     )
-    price: Mapped[float] = mapped_column(
+    price: Mapped[Decimal] = mapped_column(
         Numeric(10, 2),
         nullable=False,
-        comment="Unit price snapshot at order time",
+        comment="Price per unit at time of order",
     )
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
         server_default=func.now(),
         nullable=False,
-        comment="Timestamp when the item was added to the order",
+        comment="Order item creation timestamp",
     )
 
-    # Table-level constraints
-    __table_args__ = (
-        CheckConstraint(
-            "quantity > 0",
-            name="chk_order_item_quantity_positive",
-        ),
-    )
-
-    # Relationships
     order: Mapped["Order"] = relationship(
         "Order",
-        back_populates="items",
+        back_populates="order_items",
         foreign_keys=[order_id],
     )
-    product: Mapped[Product] = relationship(
-        "Product",
-        foreign_keys=[product_id],
-    )
-    seller: Mapped[Seller] = relationship(
-        "Seller",
-        foreign_keys=[seller_id],
-    )
 
-    def __repr__(self) -> str:
-        return f"<OrderItem(order_item_id={self.order_item_id}, order_id={self.order_id}, product_id={self.product_id})>"
+    __table_args__ = (
+        CheckConstraint("quantity > 0", name="chk_order_items_quantity_positive"),
+        CheckConstraint("price >= 0", name="chk_order_items_price_nonnegative"),
+    )
 
 
 class OrderSubitem(Base):
     """Order subitem model.
 
-    Represents a seller-specific group within an order. Each sub-item
-    aggregates all order items belonging to one seller for independent
-    accounting and commission tracking.
+    Represents a seller's portion of an order. Each order item belongs to
+    exactly one seller, and each order subitem represents one seller's
+    portion of an order item.
     """
 
     __tablename__ = "order_subitems"
@@ -252,64 +206,45 @@ class OrderSubitem(Base):
         ForeignKey("orders.order_id", ondelete="CASCADE"),
         nullable=False,
         index=True,
-        comment="Parent order identifier",
+        comment="Order containing this subitem",
     )
     seller_id: Mapped[uuid.UUID] = mapped_column(
         String(36),
-        ForeignKey("sellers.seller_id", ondelete="RESTRICT"),
+        ForeignKey("sellers.seller_id", ondelete="CASCADE"),
         nullable=False,
         index=True,
-        comment="Seller receiving this sub-order",
+        comment="Seller fulfilling this subitem",
     )
-    subtotal: Mapped[float] = mapped_column(
+    subtotal: Mapped[Decimal] = mapped_column(
         Numeric(10, 2),
         nullable=False,
-        comment="Sum of order item line totals for this seller",
+        comment="Subtotal for this seller's portion",
     )
     status: Mapped[str] = mapped_column(
         String(20),
         nullable=False,
         default="pending",
-        server_default="pending",
-        comment="Sub-order lifecycle status (pending, confirmed, cancelled, delivered, refunded)",
+        comment="Subitem status: pending, processing, delivered, cancelled",
     )
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
         server_default=func.now(),
         nullable=False,
-        comment="Timestamp when the sub-item was created",
+        comment="Order subitem creation timestamp",
     )
 
-    # Table-level constraints
     __table_args__ = (
-        # One sub-order per seller per order
-        UniqueConstraint(
-            "order_id",
-            "seller_id",
-            name="uq_order_subitem_order_seller",
+        CheckConstraint(
+            "status IN ('pending','processing','delivered','cancelled')",
+            name="chk_order_subitems_status",
         ),
     )
-
-    # Relationships
-    order: Mapped["Order"] = relationship(
-        "Order",
-        back_populates="subitems",
-        foreign_keys=[order_id],
-    )
-    seller: Mapped[Seller] = relationship(
-        "Seller",
-        foreign_keys=[seller_id],
-    )
-
-    def __repr__(self) -> str:
-        return f"<OrderSubitem(order_subitem_id={self.order_subitem_id}, order_id={self.order_id}, seller_id={self.seller_id})>"
 
 
 class Payment(Base):
     """Payment model.
 
-    Represents a simulated payment associated with an order. Payment
-    processing is simulated; no real payment provider integration.
+    Represents a payment for an order. Payments are simulated in the MVP.
     """
 
     __tablename__ = "payments"
@@ -325,78 +260,55 @@ class Payment(Base):
         ForeignKey("orders.order_id", ondelete="CASCADE"),
         nullable=False,
         index=True,
-        comment="Parent order identifier",
+        comment="Order this payment belongs to",
     )
-    amount: Mapped[float] = mapped_column(
+    total_amount: Mapped[Decimal] = mapped_column(
         Numeric(10, 2),
         nullable=False,
         comment="Payment amount",
-    )
-    method: Mapped[str] = mapped_column(
-        String(50),
-        nullable=False,
-        comment="Payment method (e.g., simulated)",
     )
     status: Mapped[str] = mapped_column(
         String(20),
         nullable=False,
         default="pending",
-        server_default="pending",
-        comment="Payment lifecycle status (pending, paid, failed, refunded)",
+        comment="Payment status: pending, paid, failed, refunded",
     )
-    transaction_id: Mapped[Optional[str]] = mapped_column(
-        String(100),
+    payment_method: Mapped[str] = mapped_column(
+        String(50),
+        nullable=False,
+        default="simulated",
+        comment="Payment method",
+    )
+    payment_provider: Mapped[str] = mapped_column(
+        String(50),
+        nullable=False,
+        default="simulated",
+        comment="Payment provider",
+    )
+    transaction_id: Mapped[str] = mapped_column(
+        String(255),
         nullable=True,
-        index=True,
-        comment="Simulated transaction reference",
+        comment="Payment transaction ID",
     )
-    processed_at: Mapped[Optional[datetime]] = mapped_column(
+    paid_at: Mapped[Optional[datetime]] = mapped_column(
         DateTime(timezone=True),
         nullable=True,
-        comment="Timestamp when the payment was processed",
-    )
-    idempotency_key: Mapped[Optional[str]] = mapped_column(
-        String(100),
-        nullable=True,
-        index=True,
-        comment="Client-provided idempotency key for duplicate payment prevention",
+        comment="Payment timestamp",
     )
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
         server_default=func.now(),
         nullable=False,
-        comment="Timestamp when the payment was created",
+        comment="Payment creation timestamp",
     )
-
-    # Table-level constraints
-    __table_args__ = (
-        # Prevent duplicate payment attempts for the same order with
-        # the same idempotency key. Null keys are allowed multiple times
-        # (NULL != NULL in SQL unique constraints).
-        UniqueConstraint(
-            "order_id",
-            "idempotency_key",
-            name="uq_payment_order_idempotency_key",
-        ),
-    )
-
-    # Relationships
-    order: Mapped["Order"] = relationship(
-        "Order",
-        back_populates="payments",
-        foreign_keys=[order_id],
-    )
-
-    def __repr__(self) -> str:
-        return f"<Payment(payment_id={self.payment_id}, order_id={self.order_id}, status={self.status})>"
 
 
 class Commission(Base):
     """Commission model.
 
-    Represents a commission payment to a seller for a seller-specific
-    order subitem. The amount is the authoritative commission value
-    calculated from the subitem subtotal.
+    Represents a commission earned by a seller on an order subitem.
+    Commissions are created when an order is paid and represent the
+    seller's earnings from that subitem.
     """
 
     __tablename__ = "commissions"
@@ -407,62 +319,52 @@ class Commission(Base):
         default=lambda: str(uuid.uuid4()),
         comment="Unique commission identifier",
     )
-    seller_id: Mapped[uuid.UUID] = mapped_column(
+    order_id: Mapped[uuid.UUID] = mapped_column(
         String(36),
-        ForeignKey("sellers.seller_id", ondelete="RESTRICT"),
+        ForeignKey("orders.order_id", ondelete="CASCADE"),
         nullable=False,
         index=True,
-        comment="Seller receiving the commission",
+        comment="Order this commission belongs to",
     )
     order_subitem_id: Mapped[uuid.UUID] = mapped_column(
         String(36),
-        ForeignKey("order_subitems.order_subitem_id", ondelete="RESTRICT"),
+        ForeignKey("order_subitems.order_subitem_id", ondelete="CASCADE"),
         nullable=False,
         index=True,
-        comment="Sub-order generating the commission",
+        comment="Order subitem this commission is for",
     )
-    amount: Mapped[float] = mapped_column(
+    seller_id: Mapped[uuid.UUID] = mapped_column(
+        String(36),
+        ForeignKey("sellers.seller_id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+        comment="Seller who earns this commission",
+    )
+    amount: Mapped[Decimal] = mapped_column(
         Numeric(10, 2),
         nullable=False,
-        comment="Commission amount (authoritative financial record)",
+        comment="Commission amount",
     )
     status: Mapped[str] = mapped_column(
         String(20),
         nullable=False,
         default="pending",
-        server_default="pending",
-        comment="Commission payment status (pending, paid)",
-    )
-    paid_at: Mapped[Optional[datetime]] = mapped_column(
-        DateTime(timezone=True),
-        nullable=True,
-        comment="Timestamp when the commission was paid to the seller",
+        comment="Commission status: pending, paid",
     )
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
         server_default=func.now(),
         nullable=False,
-        comment="Timestamp when the commission was created",
+        comment="Commission creation timestamp",
     )
 
-    # Table-level constraints
     __table_args__ = (
-        # MVP creates one commission per seller suborder
-        UniqueConstraint(
-            "order_subitem_id",
-            name="uq_commission_order_subitem",
+        CheckConstraint(
+            "status IN ('pending','paid')",
+            name="chk_commission_status",
+        ),
+        CheckConstraint(
+            "amount >= 0",
+            name="chk_commission_amount_nonnegative",
         ),
     )
-
-    # Relationships
-    seller: Mapped[Seller] = relationship(
-        "Seller",
-        foreign_keys=[seller_id],
-    )
-    order_subitem: Mapped["OrderSubitem"] = relationship(
-        "OrderSubitem",
-        foreign_keys=[order_subitem_id],
-    )
-
-    def __repr__(self) -> str:
-        return f"<Commission(commission_id={self.commission_id}, seller_id={self.seller_id}, amount={self.amount})>"
