@@ -11,6 +11,7 @@ from sqlalchemy import Boolean, DateTime, String, func, sql
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from src.core.database import Base
+from src.core.models.review import ProductReview
 
 
 class User(Base):
@@ -99,6 +100,12 @@ class User(Base):
         back_populates="user",
         foreign_keys="Seller.seller_id",
         uselist=False,
+    )
+
+    product_reviews: Mapped[List["ProductReview"]] = relationship(
+        "ProductReview",
+        back_populates="user",
+        foreign_keys=[ProductReview.user_id],
     )
 
     def __repr__(self) -> str:

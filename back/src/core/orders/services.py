@@ -167,53 +167,6 @@ class OrderService:
         idempotency_key: Optional[str] = None,
     ) -> Order:
         """Create order from cart with idempotency."""
-        cart = self.cart_repo.get_by_id_for_update(cart_id)
-        if cart is None:
-            raise OrderNotFoundError(cart_id)
-        
-        order_id = str(uuid.uuid4())
-        order = Order(
-            order_id=order_id,
-            user_id=current_user.user_id,
-            total_amount=cart.total_amount,
-            status="pending",
-            payment_status="pending",
-            idempotency_key=idempotency_key,
-        )
-        self.db.add(order)
-        
-        for item in cart.items:
-            order_item = OrderItem(
-                order_item_id=str(uuid.uuid4()),
-                order_id=order.order_id,
-                product_id=item.product_id,
-                seller_id=item.seller_id,
-                product_name=item.product_name,
-                product_sku=item.product_sku,
-                quantity=item.quantity,
-                price=item.price_at_time,
-            )
-            self.db.add(order_item)
-    
-    self.db.commit()
-    return order
-
-    def create_order(
-        self,
-        cart_id: str,
-        current_user: CurrentUser,
-        idempotency_key: Optional[str] = None,
-    ) -> Order:
-        """Create order from cart with idempotency."""
-        return self.create_order_from_cart(cart_id, current_user, idempotency_key)
-
-    def create_order(
-        self,
-        cart_id: str,
-        current_user: CurrentUser,
-        idempotency_key: Optional[str] = None,
-    ) -> Order:
-        """Create order from cart with idempotency."""
         return self.create_order_from_cart(cart_id, current_user, idempotency_key)
 
     def create_order_from_cart(

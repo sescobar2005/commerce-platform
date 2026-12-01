@@ -58,6 +58,11 @@ class ProductReview(Base):
         back_populates="product_reviews",
         foreign_keys=[product_id],
     )
+    product: Mapped["Product"] = relationship(
+        "Product",
+        back_populates="product_reviews",
+        foreign_keys=[product_id],
+    )
     user_id: Mapped[uuid.UUID] = mapped_column(
         String(36),
         ForeignKey("users.user_id", ondelete="RESTRICT"),
@@ -138,9 +143,15 @@ class ProductReview(Base):
 
     products = relationship("Product", back_populates="product_reviews")
     users = relationship("User", back_populates="product_reviews")
-    orders = relationship("Order", back_populates="product_reviews")
-    order_items = relationship("OrderItem", back_populates="product_reviews")
-    order_subitems = relationship("OrderSubitem", back_populates="product_reviews")
+    orders: Mapped[List["Order"]] = relationship(
+        "Order",
+    )
+    order_items: Mapped[List["OrderItem"]] = relationship(
+        "OrderItem",
+    )
+    order_subitems: Mapped[List["OrderSubitem"]] = relationship(
+        "OrderSubitem",
+    )
     reports: Mapped[List["ProductReviewReport"]] = relationship(
         "ProductReviewReport",
         back_populates="product_review",
@@ -268,7 +279,6 @@ class StoreReview(Base):
     )
     order: Mapped["Order"] = relationship(
         "Order",
-        back_populates="store_reviews",
         foreign_keys=[order_id],
     )
     order_subitem: Mapped["OrderSubitem"] = relationship(
