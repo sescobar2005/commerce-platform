@@ -58,11 +58,6 @@ class ProductReview(Base):
         back_populates="product_reviews",
         foreign_keys=[product_id],
     )
-    product: Mapped["Product"] = relationship(
-        "Product",
-        back_populates="product_reviews",
-        foreign_keys=[product_id],
-    )
     user_id: Mapped[uuid.UUID] = mapped_column(
         String(36),
         ForeignKey("users.user_id", ondelete="RESTRICT"),
@@ -72,6 +67,7 @@ class ProductReview(Base):
     )
     user: Mapped["User"] = relationship(
         "User",
+        back_populates="product_reviews",
         foreign_keys=[user_id],
     )
     order_id: Mapped[uuid.UUID] = mapped_column(
@@ -141,17 +137,6 @@ class ProductReview(Base):
         comment="Timestamp when the review was logically deleted",
     )
 
-    products = relationship("Product", back_populates="product_reviews")
-    users = relationship("User", back_populates="product_reviews")
-    orders: Mapped[List["Order"]] = relationship(
-        "Order",
-    )
-    order_items: Mapped[List["OrderItem"]] = relationship(
-        "OrderItem",
-    )
-    order_subitems: Mapped[List["OrderSubitem"]] = relationship(
-        "OrderSubitem",
-    )
     reports: Mapped[List["ProductReviewReport"]] = relationship(
         "ProductReviewReport",
         back_populates="product_review",
@@ -283,7 +268,6 @@ class StoreReview(Base):
     )
     order_subitem: Mapped["OrderSubitem"] = relationship(
         "OrderSubitem",
-        back_populates="store_reviews",
         foreign_keys=[order_subitem_id],
     )
     reports: Mapped[List["StoreReviewReport"]] = relationship(
@@ -373,7 +357,6 @@ class ProductReviewResponse(Base):
     )
     seller: Mapped["Seller"] = relationship(
         "Seller",
-        back_populates="product_review_responses",
         foreign_keys=[seller_id],
     )
 
@@ -451,7 +434,6 @@ class StoreReviewResponse(Base):
     )
     seller: Mapped["Seller"] = relationship(
         "Seller",
-        back_populates="store_review_responses",
         foreign_keys=[seller_id],
     )
 
@@ -523,7 +505,6 @@ class ProductReviewReport(Base):
     )
     reporter: Mapped["User"] = relationship(
         "User",
-        back_populates="product_review_reports",
         foreign_keys=[reporter_id],
     )
 
@@ -595,7 +576,6 @@ class StoreReviewReport(Base):
     )
     reporter: Mapped["User"] = relationship(
         "User",
-        back_populates="store_review_reports",
         foreign_keys=[reporter_id],
     )
 
@@ -662,12 +642,10 @@ class ProductReviewResponseReport(Base):
 
     product_review_response: Mapped["ProductReviewResponse"] = relationship(
         "ProductReviewResponse",
-        back_populates="reports",
         foreign_keys=[product_review_response_id],
     )
     reporter: Mapped["User"] = relationship(
         "User",
-        back_populates="product_review_response_reports",
         foreign_keys=[reporter_id],
     )
 
@@ -734,12 +712,10 @@ class StoreReviewResponseReport(Base):
 
     store_review_response: Mapped["StoreReviewResponse"] = relationship(
         "StoreReviewResponse",
-        back_populates="reports",
         foreign_keys=[store_review_response_id],
     )
     reporter: Mapped["User"] = relationship(
         "User",
-        back_populates="store_review_response_reports",
         foreign_keys=[reporter_id],
     )
 
@@ -819,12 +795,10 @@ class ProductReviewAppeal(Base):
     )
     appellant: Mapped["User"] = relationship(
         "User",
-        back_populates="product_review_appeals",
         foreign_keys=[appellant_id],
     )
     reviewed_by_user: Mapped[Optional["User"]] = relationship(
         "User",
-        back_populates="product_review_appeals",
         foreign_keys=[reviewed_by],
     )
 
@@ -904,12 +878,10 @@ class StoreReviewAppeal(Base):
     )
     appellant: Mapped["User"] = relationship(
         "User",
-        back_populates="store_review_appeals",
         foreign_keys=[appellant_id],
     )
     reviewed_by_user: Mapped[Optional["User"]] = relationship(
         "User",
-        back_populates="store_review_appeals",
         foreign_keys=[reviewed_by],
     )
 
@@ -984,17 +956,14 @@ class ProductReviewResponseAppeal(Base):
 
     product_review_response: Mapped["ProductReviewResponse"] = relationship(
         "ProductReviewResponse",
-        back_populates="appeals",
         foreign_keys=[product_review_response_id],
     )
     appellant: Mapped["User"] = relationship(
         "User",
-        back_populates="product_review_response_appeals",
         foreign_keys=[appellant_id],
     )
     reviewed_by_user: Mapped[Optional["User"]] = relationship(
         "User",
-        back_populates="product_review_response_appeals",
         foreign_keys=[reviewed_by],
     )
 
@@ -1069,17 +1038,14 @@ class StoreReviewResponseAppeal(Base):
 
     store_review_response: Mapped["StoreReviewResponse"] = relationship(
         "StoreReviewResponse",
-        back_populates="appeals",
         foreign_keys=[store_review_response_id],
     )
     appellant: Mapped["User"] = relationship(
         "User",
-        back_populates="store_review_response_appeals",
         foreign_keys=[appellant_id],
     )
     reviewed_by_user: Mapped[Optional["User"]] = relationship(
         "User",
-        back_populates="store_review_response_appeals",
         foreign_keys=[reviewed_by],
     )
 

@@ -98,5 +98,11 @@ class Store(Base):
         foreign_keys="Product.store_id",
     )
 
+    store_reviews: Mapped[List["StoreReview"]] = relationship(
+        "StoreReview",
+        back_populates="store",
+        foreign_keys="StoreReview.store_id",
+    )
+
     def __repr__(self) -> str:
         return f"<Store(store_id={self.store_id}, name={self.name}, slug={self.slug})>"
