@@ -1949,4 +1949,53 @@ equest_fingerprint/source_cart_id NOT exposed in responses |
 | Files affected | `API_SPECIFICATION.md`, `SECURITY.md`, `DEVELOPMENT_PLAN.md`, `PROGRESS.md`, `.agent/CURRENT_TASK.md`, `.agent/IMPLEMENTATION_LOG.md`, `.agent/NEXT_STEPS.md` |
 | Tests or checks | All 443 Orders tests pass (0 failed, 0 skipped) + 76 Cart tests pass. All lifecycle concurrency tests (9) pass. Documentation verified against actual router implementation — no discrepancies found. |
 | Commit hash | None yet (documentation files staged but not committed) |
-| Observations | Orders Module MVP complete. Documentation audit complete. API_SPECIFICATION.md updated to reflect actual implemented endpoints (PUT /{order_id}/status replaced by PATCH /subitems/{subitem_id}/status; POST /{order_id}/pay added). SECURITY.md updated to reflect actual authorization endpoint. DEVELOPMENT_PLAN.md Phase 4 marked complete; Payment module (retrieval/refunds) and Commission module (retrieval/payout) marked DEFERRED. PROGRESS.md updated to reflect Orders MVP complete; current phase updated to Phase 4. .agent continuity files updated. No migrations, database schema changes, or production code modifications. db_backups/ not staged or committed. Development database untouched. Git: 21 commits pushed to origin/main successfully. Local main == origin/main. Working tree clean except untracked db_backups/. |
+| Observations | Orders Module MVP complete. Documentation audit complete. API_SPECIFICATION.md updated to reflect actual implemented endpoints (PUT /{order_id}/status replaced by PATCH /subitems/{subitem_id}/status; POST /{order_id}/pay added). SECURITY.md updated to reflect actual authorization endpoint. DEVELOPMENT_PLAN.md Phase 4 marked complete; Payment module (retrieval/refunds) and Commission module (retrieval/payout) marked DEFERRED. PROGRESS.md updated to reflect Orders MVP complete; current phase updated to Phase 4. .agent continuity files updated. No migrations, database schema changes, or production code modifications. db_backups/ not staged or committed. Development database untouched. Git: 21 commits pushed to origin/main successfully. Local main == origin/main. Working tree clean except untracked db_backups/.
+
+### Implementation Entry
+
+| Field | Value |
+|-------|-------|
+| Date | 2026-12-02 |
+| Phase | Review Unit 3 — Pydantic API Schemas |
+| Completed unit | Implemented Pydantic v2 schemas for all 12 Review entities with create/update/response/internal schemas, enums, and pagination/list responses |
+| Files affected | `back/src/core/reviews/schemas.py` (new), `back/src/core/reviews/tests/test_review_schemas_unit.py` (new) |
+| Tests or checks | 65 schema unit tests pass; `configure_mappers()` unaffected; no model/repository changes |
+| Commit hash | None yet |
+| Observations | Schemas cover ProductReview, StoreReview, ProductReviewResponse, StoreReviewResponse, ProductReviewReport, StoreReviewReport, ProductReviewResponseReport, StoreReviewResponseReport, ProductReviewAppeal, StoreReviewAppeal, ProductReviewResponseAppeal, StoreReviewResponseAppeal. Includes ReportReason enum (6 approved categories), ReviewStatus, ReportStatus, AppealStatus enums. Public schemas exclude internal moderation fields. List responses include average_rating, total_reviews, pagination metadata. ReportReason corrected to approved categories; review_count renamed to total_reviews. |
+
+### Implementation Entry
+
+| Field | Value |
+|-------|-------|
+| Date | 2026-12-02 |
+| Phase | Review Unit 4 — Service Layer |
+| Completed unit | Implemented ReviewService with full business logic for all 12 entities plus exceptions module |
+| Files affected | `back/src/core/reviews/exceptions.py` (new), `back/src/core/reviews/services.py` (new), `back/src/core/reviews/tests/test_review_services_unit.py` (new) |
+| Tests or checks | 40 service unit tests pass; schemas tests (65) and repository tests (55) also pass; total 160 Review tests pass |
+| Commit hash | None yet |
+| Observations | Service layer enforces all 15 approved business invariants: immediate publication, delivery eligibility, verified-purchase backend-calculated, one active review per target, logical deletion, moderator-only moderation, appeal by different moderator, 30-day editing window, response visibility rules, rating aggregates exclude hidden/deleted, refunded orders don't invalidate eligibility. Service owns transaction boundary; repositories do not commit. |
+
+### Implementation Entry
+
+| Field | Value |
+|-------|-------|
+| Date | 2026-12-02 |
+| Phase | Review Unit 4.1 — Corrections: Moderator Permissions and Verified Purchase |
+| Completed unit | Fixed moderator permission propagation and evidence-based verified-purchase validation |
+| Files affected | `back/src/core/security/schemas.py` (is_moderator field), `back/src/core/auth/dependencies.py` (is_moderator propagation), `back/src/core/reviews/services.py` (_verify_subitem_delivered rewritten, buyer ownership verified, product/seller matching), `back/src/core/reviews/tests/test_review_services_unit.py` (permission + eligibility tests added) |
+| Tests or checks | All 40 service tests pass; 12 auth dependency tests pass; no schema or repository changes |
+| Commit hash | None yet |
+| Observations | `CurrentUser.is_moderator` added and propagated from `User.is_moderator` in auth dependency. `_require_moderator()` authorizes `is_admin OR is_moderator`. `_verify_subitem_delivered()` validates order belongs to buyer, subitem delivered, product/seller match. `is_verified_purchase` set from validated evidence, never hardcoded. Refund eligibility verified (refunded orders don't invalidate eligibility). |
+
+### Implementation Entry
+
+| Field | Value |
+|-------|-------|
+| Date | 2026-12-02 |
+| Phase | Review Unit 5 — Router / HTTP API |
+| Completed unit | Implemented complete HTTP router with all Review endpoints and registered in main FastAPI app |
+| Files affected | `back/src/core/reviews/router.py` (new), `back/src/core/reviews/tests/test_review_router_unit.py` (new), `back/src/main.py` (router registration), `back/src/core/models/order.py` (removed dangling back_populates) |
+| Tests or checks | 30 router unit tests pass; all 208 Review tests pass; 12 auth dependency tests pass; total 220 tests pass |
+| Commit hash | None yet |
+| Observations | 30 endpoints implemented across product reviews, store reviews, product responses, store responses, reports, appeals, moderation. Uses `Annotated[Schema, Body(embed=False)]` for FastAPI 0.163.1 compatibility. Seller ownership verified via subitem lookup. UUID validation returns 404. Public endpoints exclude hidden/deleted content. Router registered with `app.include_router(reviews_router, prefix="/api/v1")`. |
+ |

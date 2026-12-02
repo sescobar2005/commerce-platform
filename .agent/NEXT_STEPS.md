@@ -285,3 +285,20 @@
 ## Next Steps (if authorized)
 
 1. Proceed to Phase 5 modules (Review, Notification, Admin) per DEVELOPMENT_PLAN.md — if authorized
+
+## Review Unit 5 — Router / HTTP API — COMPLETED
+
+| Field | Value |
+|-------|-------|
+| Router file | `back/src/core/reviews/router.py` |
+| Test file | `back/src/core/reviews/tests/test_review_router_unit.py` |
+| Router registration | `back/src/main.py` — `app.include_router(reviews_router, prefix="/api/v1")` |
+| Endpoints | 30 endpoints: product/store reviews (CRUD), product/store responses (CRUD), reports (create/resolve), appeals (create/decide), moderation (hide/restore/delete) |
+| Test results | 30 router tests pass; all 208 Review tests pass; 12 auth dependency tests pass; total 220 passed |
+| Commit hash | None yet (pending commit) |
+
+## Next Steps (if authorized)
+
+1. Proceed to Phase 5 modules (Notification, Admin) per DEVELOPMENT_PLAN.md
+2. Consider Review notification integration (review created → notify seller)
+3. Consider Review admin dashboard endpoints

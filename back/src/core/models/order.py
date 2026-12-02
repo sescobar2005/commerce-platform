@@ -175,7 +175,6 @@ class OrderItem(Base):
 
     order: Mapped["Order"] = relationship(
         "Order",
-        back_populates="order_items",
         foreign_keys=[order_id],
     )
 

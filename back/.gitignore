@@ -80,3 +80,9 @@ dmypy.json
 
 # OS
 Thumbs.db
+
+# Local database backups
+db_backups/
+
+# Local utility and diagnostic scripts
+scripts/
