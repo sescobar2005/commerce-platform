@@ -96,6 +96,7 @@ class Order(Base):
 
     order_items: Mapped[List["OrderItem"]] = relationship(
         "OrderItem",
+        back_populates="order",
     )
 
     __table_args__ = (
@@ -175,6 +176,7 @@ class OrderItem(Base):
 
     order: Mapped["Order"] = relationship(
         "Order",
+        back_populates="order_items",
         foreign_keys=[order_id],
     )
 
