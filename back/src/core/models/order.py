@@ -269,7 +269,7 @@ class Payment(Base):
         index=True,
         comment="Order this payment belongs to",
     )
-    total_amount: Mapped[Decimal] = mapped_column(
+    amount: Mapped[Decimal] = mapped_column(
         Numeric(10, 2),
         nullable=False,
         comment="Payment amount",
@@ -280,33 +280,38 @@ class Payment(Base):
         default="pending",
         comment="Payment status: pending, paid, failed, refunded",
     )
-    payment_method: Mapped[str] = mapped_column(
+    method: Mapped[str] = mapped_column(
         String(50),
         nullable=False,
         default="simulated",
         comment="Payment method",
     )
-    payment_provider: Mapped[str] = mapped_column(
-        String(50),
-        nullable=False,
-        default="simulated",
-        comment="Payment provider",
-    )
     transaction_id: Mapped[str] = mapped_column(
-        String(255),
+        String(100),
         nullable=True,
         comment="Payment transaction ID",
     )
-    paid_at: Mapped[Optional[datetime]] = mapped_column(
+    processed_at: Mapped[Optional[datetime]] = mapped_column(
         DateTime(timezone=True),
         nullable=True,
-        comment="Payment timestamp",
+        comment="Timestamp when the payment was processed",
+    )
+    idempotency_key: Mapped[Optional[str]] = mapped_column(
+        String(100),
+        nullable=True,
+        comment="Client-provided idempotency key for duplicate payment prevention",
     )
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
         server_default=func.now(),
         nullable=False,
         comment="Payment creation timestamp",
+    )
+
+    __table_args__ = (
+        UniqueConstraint(
+            "order_id", "idempotency_key", name="uq_payment_order_idempotency_key"
+        ),
     )
 
 
