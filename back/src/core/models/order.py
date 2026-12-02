@@ -331,23 +331,16 @@ class Commission(Base):
         default=lambda: str(uuid.uuid4()),
         comment="Unique commission identifier",
     )
-    order_id: Mapped[uuid.UUID] = mapped_column(
-        String(36),
-        ForeignKey("orders.order_id", ondelete="CASCADE"),
-        nullable=False,
-        index=True,
-        comment="Order this commission belongs to",
-    )
     order_subitem_id: Mapped[uuid.UUID] = mapped_column(
         String(36),
-        ForeignKey("order_subitems.order_subitem_id", ondelete="CASCADE"),
+        ForeignKey("order_subitems.order_subitem_id", ondelete="RESTRICT"),
         nullable=False,
         index=True,
         comment="Order subitem this commission is for",
     )
     seller_id: Mapped[uuid.UUID] = mapped_column(
         String(36),
-        ForeignKey("sellers.seller_id", ondelete="CASCADE"),
+        ForeignKey("sellers.seller_id", ondelete="RESTRICT"),
         nullable=False,
         index=True,
         comment="Seller who earns this commission",
@@ -362,6 +355,11 @@ class Commission(Base):
         nullable=False,
         default="pending",
         comment="Commission status: pending, paid",
+    )
+    paid_at: Mapped[Optional[datetime]] = mapped_column(
+        DateTime(timezone=True),
+        nullable=True,
+        comment="Timestamp when the commission was paid to the seller",
     )
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
@@ -378,5 +376,8 @@ class Commission(Base):
         CheckConstraint(
             "amount >= 0",
             name="chk_commission_amount_nonnegative",
+        ),
+        UniqueConstraint(
+            "order_subitem_id", name="uq_commission_order_subitem"
         ),
     )
