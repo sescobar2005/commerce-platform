@@ -157,8 +157,8 @@ class OrderService:
             )
             self.db.add(order_item)
     
-    self.db.commit()
-    return order
+        self.db.commit()
+        return order
 
     def create_order(
         self,
