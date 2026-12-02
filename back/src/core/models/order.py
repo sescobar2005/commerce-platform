@@ -95,10 +95,27 @@ class Order(Base):
         comment="Order last update timestamp",
     )
 
-    order_items: Mapped[List["OrderItem"]] = relationship(
+    order_items = relationship(
         "OrderItem",
-        back_populates="order",
+        uselist=True,
+        foreign_keys="OrderItem.order_id",
     )
+
+    order_subitems = relationship(
+        "OrderSubitem",
+        uselist=True,
+        foreign_keys="OrderSubitem.order_id",
+    )
+
+    @property
+    def items(self) -> List["OrderItem"]:
+        """Convenience accessor returning order items."""
+        return self.order_items
+
+    @property
+    def subitems(self) -> List["OrderSubitem"]:
+        """Convenience accessor returning order subitems."""
+        return self.order_subitems
 
     __table_args__ = (
         CheckConstraint(
@@ -152,12 +169,12 @@ class OrderItem(Base):
         comment="Seller fulfilling this order item",
     )
     product_name: Mapped[str] = mapped_column(
-        String(255),
+        String(200),
         nullable=False,
         comment="Product name at time of order",
     )
     product_sku: Mapped[Optional[str]] = mapped_column(
-        String(50),
+        String(100),
         nullable=True,
         comment="Product SKU at time of order",
     )
@@ -235,6 +252,12 @@ class OrderSubitem(Base):
         server_default=func.now(),
         nullable=False,
         comment="Order subitem creation timestamp",
+    )
+
+    order: Mapped["Order"] = relationship(
+        "Order",
+        foreign_keys=[order_id],
+        overlaps="order_subitems",
     )
 
     __table_args__ = (
