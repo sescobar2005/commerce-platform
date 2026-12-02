@@ -99,12 +99,14 @@ class Order(Base):
         "OrderItem",
         uselist=True,
         foreign_keys="OrderItem.order_id",
+        back_populates="order",
     )
 
     order_subitems = relationship(
         "OrderSubitem",
         uselist=True,
         foreign_keys="OrderSubitem.order_id",
+        back_populates="order",
     )
 
     @property
@@ -257,7 +259,7 @@ class OrderSubitem(Base):
     order: Mapped["Order"] = relationship(
         "Order",
         foreign_keys=[order_id],
-        overlaps="order_subitems",
+        back_populates="order_subitems",
     )
 
     __table_args__ = (

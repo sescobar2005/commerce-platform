@@ -625,3 +625,154 @@ class TestProductReservedQuantity:
         )
         assert product.stock == 10
         assert product.reserved_quantity == 2
+
+
+class TestOrderRelationships:
+    """Tests for bidirectional Order-OrderItem and Order-OrderSubitem relationships."""
+
+    def test_order_items_is_orm_collection(self):
+        """Order.order_items returns an ORM collection (InstrumentedList)."""
+        from sqlalchemy.orm.collections import InstrumentedList
+        order = Order(
+            order_id="order-123",
+            user_id="user-456",
+            total_amount=29.99,
+            status="pending",
+            payment_status="pending",
+        )
+        assert isinstance(order.order_items, InstrumentedList)
+
+    def test_order_subitems_is_orm_collection(self):
+        """Order.order_subitems returns an ORM collection (InstrumentedList)."""
+        from sqlalchemy.orm.collections import InstrumentedList
+        order = Order(
+            order_id="order-123",
+            user_id="user-456",
+            total_amount=29.99,
+            status="pending",
+            payment_status="pending",
+        )
+        assert isinstance(order.order_subitems, InstrumentedList)
+
+    def test_assigning_order_to_item_synchronizes_collection(self):
+        """Assigning an Order to an OrderItem.synchronizes Order.order_items."""
+        order = Order(
+            order_id="order-123",
+            user_id="user-456",
+            total_amount=29.99,
+            status="pending",
+            payment_status="pending",
+        )
+        item = OrderItem(
+            order_item_id="item-123",
+            order_id="order-123",
+            product_id="product-456",
+            seller_id="seller-789",
+            product_name="Test Product",
+            product_sku="SKU-001",
+            quantity=1,
+            price=29.99,
+        )
+        item.order = order
+        assert order.order_items == [item]
+
+    def test_appending_item_to_order_synchronizes_order_reference(self):
+        """Appending an item to Order.order_items synchronizes item.order."""
+        order = Order(
+            order_id="order-123",
+            user_id="user-456",
+            total_amount=29.99,
+            status="pending",
+            payment_status="pending",
+        )
+        item = OrderItem(
+            order_item_id="item-123",
+            order_id="order-123",
+            product_id="product-456",
+            seller_id="seller-789",
+            product_name="Test Product",
+            product_sku="SKU-001",
+            quantity=1,
+            price=29.99,
+        )
+        order.order_items.append(item)
+        assert item.order is order
+
+    def test_assigning_order_to_subitem_synchronizes_collection(self):
+        """Assigning an Order to an OrderSubitem.synchronizes Order.order_subitems."""
+        order = Order(
+            order_id="order-123",
+            user_id="user-456",
+            total_amount=29.99,
+            status="pending",
+            payment_status="pending",
+        )
+        subitem = OrderSubitem(
+            order_subitem_id="subitem-123",
+            order_id="order-123",
+            seller_id="seller-456",
+            subtotal=29.99,
+            status="pending",
+        )
+        subitem.order = order
+        assert order.order_subitems == [subitem]
+
+    def test_appending_subitem_to_order_synchronizes_order_reference(self):
+        """Appending a subitem to Order.order_subitems synchronizes subitem.order."""
+        order = Order(
+            order_id="order-123",
+            user_id="user-456",
+            total_amount=29.99,
+            status="pending",
+            payment_status="pending",
+        )
+        subitem = OrderSubitem(
+            order_subitem_id="subitem-123",
+            order_id="order-123",
+            seller_id="seller-456",
+            subtotal=29.99,
+            status="pending",
+        )
+        order.order_subitems.append(subitem)
+        assert subitem.order is order
+
+    def test_order_items_property_returns_order_items(self):
+        """Order.items property returns the order_items collection."""
+        order = Order(
+            order_id="order-123",
+            user_id="user-456",
+            total_amount=29.99,
+            status="pending",
+            payment_status="pending",
+        )
+        item = OrderItem(
+            order_item_id="item-123",
+            order_id="order-123",
+            product_id="product-456",
+            seller_id="seller-789",
+            product_name="Test Product",
+            product_sku="SKU-001",
+            quantity=1,
+            price=29.99,
+        )
+        order.order_items.append(item)
+        assert order.items == [item]
+
+    def test_order_subitems_property_returns_order_subitems(self):
+        """Order.subitems property returns the order_subitems collection."""
+        order = Order(
+            order_id="order-123",
+            user_id="user-456",
+            total_amount=29.99,
+            status="pending",
+            payment_status="pending",
+        )
+        subitem = OrderSubitem(
+            order_subitem_id="subitem-123",
+            order_id="order-123",
+            seller_id="seller-456",
+            subtotal=29.99,
+            status="pending",
+        )
+        order.order_subitems.append(subitem)
+        assert order.subitems == [subitem]
