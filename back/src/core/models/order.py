@@ -15,6 +15,7 @@ from sqlalchemy import (
     Integer,
     Numeric,
     String,
+    UniqueConstraint,
     func,
 )
 from sqlalchemy.orm import Mapped, mapped_column, relationship
@@ -75,9 +76,9 @@ class Order(Base):
         comment="Source cart ID for idempotency and traceability",
     )
     request_fingerprint: Mapped[Optional[str]] = mapped_column(
-        String(36),
+        String(64),
         nullable=True,
-        comment="Fingerprint of the request for idempotency",
+        comment="SHA-256 fingerprint of canonical cart representation for idempotency",
     )
 
     created_at: Mapped[datetime] = mapped_column(
@@ -108,6 +109,9 @@ class Order(Base):
             "payment_status IN ('pending','paid','failed','refunded')",
             name="chk_order_payment_status",
         ),
+        UniqueConstraint(
+            "user_id", "idempotency_key", name="uq_order_user_idempotency_key"
+        ),
     )
 
 
@@ -135,14 +139,14 @@ class OrderItem(Base):
     )
     product_id: Mapped[uuid.UUID] = mapped_column(
         String(36),
-        ForeignKey("products.product_id", ondelete="CASCADE"),
+        ForeignKey("products.product_id", ondelete="RESTRICT"),
         nullable=False,
         index=True,
         comment="Product in this order item",
     )
     seller_id: Mapped[uuid.UUID] = mapped_column(
         String(36),
-        ForeignKey("sellers.seller_id", ondelete="CASCADE"),
+        ForeignKey("sellers.seller_id", ondelete="RESTRICT"),
         nullable=False,
         index=True,
         comment="Seller fulfilling this order item",
@@ -152,9 +156,9 @@ class OrderItem(Base):
         nullable=False,
         comment="Product name at time of order",
     )
-    product_sku: Mapped[str] = mapped_column(
+    product_sku: Mapped[Optional[str]] = mapped_column(
         String(50),
-        nullable=False,
+        nullable=True,
         comment="Product SKU at time of order",
     )
     quantity: Mapped[int] = mapped_column(
@@ -182,7 +186,6 @@ class OrderItem(Base):
 
     __table_args__ = (
         CheckConstraint("quantity > 0", name="chk_order_items_quantity_positive"),
-        CheckConstraint("price >= 0", name="chk_order_items_price_nonnegative"),
     )
 
 
@@ -211,7 +214,7 @@ class OrderSubitem(Base):
     )
     seller_id: Mapped[uuid.UUID] = mapped_column(
         String(36),
-        ForeignKey("sellers.seller_id", ondelete="CASCADE"),
+        ForeignKey("sellers.seller_id", ondelete="RESTRICT"),
         nullable=False,
         index=True,
         comment="Seller fulfilling this subitem",
@@ -238,6 +241,9 @@ class OrderSubitem(Base):
         CheckConstraint(
             "status IN ('pending','processing','delivered','cancelled')",
             name="chk_order_subitems_status",
+        ),
+        UniqueConstraint(
+            "order_id", "seller_id", name="uq_order_subitem_order_seller"
         ),
     )
 
