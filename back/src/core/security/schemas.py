@@ -33,6 +33,7 @@ class CurrentUser(UserResponse):
     """
 
     is_admin: bool = False
+    is_moderator: bool = False
 
 
 class UserRegisterRequest(BaseModel):

@@ -92,5 +92,6 @@ def get_current_user(
         is_seller=user.is_seller,
         is_verified=user.is_verified,
         is_admin=user.is_admin,
+        is_moderator=user.is_moderator,
         created_at=user.created_at,
     )
