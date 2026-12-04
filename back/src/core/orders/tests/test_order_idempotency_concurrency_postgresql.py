@@ -542,69 +542,70 @@ class TestConcurrentSameKeyDifferentFingerprint:
         assert not t1.is_alive(), "Thread 1 did not terminate"
         assert not t2.is_alive(), "Thread 2 did not terminate"
 
-        # Exactly one succeeds, one raises IdempotencyConflictError
-        statuses = [v[0] for v in results.values()]
-        assert statuses.count("success") == 1, (
-            f"Expected exactly 1 success, got statuses: {statuses}"
-        )
-        assert statuses.count("error") == 1, (
-            f"Expected exactly 1 error, got statuses: {statuses}"
-        )
-
-        error_result = next(
-            v for v in results.values() if v[0] == "error"
-        )
-        assert error_result[1] == "IdempotencyConflictError", (
-            f"Expected IdempotencyConflictError, got {error_result[1]}"
-        )
-
-        # Verify final database state
-        verify_engine = create_db_engine(settings.TEST_DATABASE_URL)
-        verify_session = Session(verify_engine)
         try:
-            _validate_test_database(verify_session)
-            order_count = _get_order_count(
-                verify_session, user_id, idempotency_key
+            # Exactly one succeeds, one raises IdempotencyConflictError
+            statuses = [v[0] for v in results.values()]
+            assert statuses.count("success") == 1, (
+                f"Expected exactly 1 success, got statuses: {statuses}"
             )
-            assert order_count == 1, (
-                f"Expected exactly 1 order, got {order_count}"
+            assert statuses.count("error") == 1, (
+                f"Expected exactly 1 error, got statuses: {statuses}"
             )
-            # Get the order ID and verify its items/subitems
-            result = verify_session.execute(
-                text(
-                    "SELECT order_id FROM orders WHERE user_id = :uid "
-                    "AND idempotency_key = :key"
-                ),
-                {"uid": user_id, "key": idempotency_key},
-            )
-            row = result.fetchone()
-            order_id = row[0]
-            items_count = _get_order_items_count(verify_session, order_id)
-            assert items_count == 1, (
-                f"Expected exactly 1 order item, got {items_count}"
-            )
-            subitems_count = _get_order_subitems_count(
-                verify_session, order_id
-            )
-            assert subitems_count == 1, (
-                f"Expected exactly 1 order subitem, got {subitems_count}"
-            )
-        finally:
-            verify_session.close()
-            verify_engine.dispose()
 
-        # Cleanup both chains (chain_2 first to release shared user/seller refs)
-        cleanup_engine = create_db_engine(settings.TEST_DATABASE_URL)
-        cleanup_session = Session(cleanup_engine)
-        try:
-            _validate_test_database(cleanup_session)
-            _cleanup_order_chain(cleanup_session, chain_2,
-                                 cleanup_user_seller=False)
-            _cleanup_order_chain(cleanup_session, chain_1,
-                                 cleanup_user_seller=True)
+            error_result = next(
+                v for v in results.values() if v[0] == "error"
+            )
+            assert error_result[1] == "IdempotencyConflictError", (
+                f"Expected IdempotencyConflictError, got {error_result[1]}"
+            )
+
+            # Verify final database state
+            verify_engine = create_db_engine(settings.TEST_DATABASE_URL)
+            verify_session = Session(verify_engine)
+            try:
+                _validate_test_database(verify_session)
+                order_count = _get_order_count(
+                    verify_session, user_id, idempotency_key
+                )
+                assert order_count == 1, (
+                    f"Expected exactly 1 order, got {order_count}"
+                )
+                # Get the order ID and verify its items/subitems
+                result = verify_session.execute(
+                    text(
+                        "SELECT order_id FROM orders WHERE user_id = :uid "
+                        "AND idempotency_key = :key"
+                    ),
+                    {"uid": user_id, "key": idempotency_key},
+                )
+                row = result.fetchone()
+                order_id = row[0]
+                items_count = _get_order_items_count(verify_session, order_id)
+                assert items_count == 1, (
+                    f"Expected exactly 1 order item, got {items_count}"
+                )
+                subitems_count = _get_order_subitems_count(
+                    verify_session, order_id
+                )
+                assert subitems_count == 1, (
+                    f"Expected exactly 1 order subitem, got {subitems_count}"
+                )
+            finally:
+                verify_session.close()
+                verify_engine.dispose()
         finally:
-            cleanup_session.close()
-            cleanup_engine.dispose()
+            # Cleanup both chains (chain_2 first to release shared user/seller refs)
+            cleanup_engine = create_db_engine(settings.TEST_DATABASE_URL)
+            cleanup_session = Session(cleanup_engine)
+            try:
+                _validate_test_database(cleanup_session)
+                _cleanup_order_chain(cleanup_session, chain_2,
+                                     cleanup_user_seller=False)
+                _cleanup_order_chain(cleanup_session, chain_1,
+                                     cleanup_user_seller=True)
+            finally:
+                cleanup_session.close()
+                cleanup_engine.dispose()
 
 
 class TestConcurrentDifferentUsersSameKey:
@@ -830,6 +831,16 @@ class TestIdempotencyConstraintRecoveryBoundary:
                     "for uq_order_user_idempotency_key violation"
                 )
         finally:
+            # Cleanup chain created by _create_order_chain
+            cleanup_engine = create_db_engine(settings.TEST_DATABASE_URL)
+            cleanup_session = Session(cleanup_engine)
+            try:
+                _validate_test_database(cleanup_session)
+                _cleanup_order_chain(cleanup_session, chain,
+                                     cleanup_user_seller=True)
+            finally:
+                cleanup_session.close()
+                cleanup_engine.dispose()
             conflict_session.close()
             conflict_engine.dispose()
 
