@@ -6,7 +6,7 @@ Implements orders, order items, order subitems, payments, and commissions.
 import uuid
 from datetime import datetime
 from decimal import Decimal
-from typing import Optional
+from typing import List, Optional
 
 from sqlalchemy import (
     CheckConstraint,
@@ -65,7 +65,7 @@ class Order(Base):
         comment="Payment status: pending, paid, failed, refunded",
     )
     idempotency_key: Mapped[Optional[str]] = mapped_column(
-        String(36),
+        String(100),
         nullable=True,
         index=True,
         comment="Idempotency key for idempotent order creation",
@@ -95,29 +95,40 @@ class Order(Base):
         comment="Order last update timestamp",
     )
 
-    order_items = relationship(
+    items: Mapped[List["OrderItem"]] = relationship(
         "OrderItem",
-        uselist=True,
         foreign_keys="OrderItem.order_id",
         back_populates="order",
+        overlaps="order_items",
     )
 
-    order_subitems = relationship(
+    subitems: Mapped[List["OrderSubitem"]] = relationship(
         "OrderSubitem",
-        uselist=True,
         foreign_keys="OrderSubitem.order_id",
         back_populates="order",
+        overlaps="order_subitems",
+    )
+
+    user: Mapped["User"] = relationship(
+        "User",
+        foreign_keys=[user_id],
+    )
+
+    payments: Mapped[List["Payment"]] = relationship(
+        "Payment",
+        back_populates="order",
+        foreign_keys="Payment.order_id",
     )
 
     @property
-    def items(self) -> List["OrderItem"]:
+    def order_items(self) -> List["OrderItem"]:
         """Convenience accessor returning order items."""
-        return self.order_items
+        return self.items
 
     @property
-    def subitems(self) -> List["OrderSubitem"]:
+    def order_subitems(self) -> List["OrderSubitem"]:
         """Convenience accessor returning order subitems."""
-        return self.order_subitems
+        return self.subitems
 
     __table_args__ = (
         CheckConstraint(
@@ -199,8 +210,20 @@ class OrderItem(Base):
 
     order: Mapped["Order"] = relationship(
         "Order",
-        back_populates="order_items",
+        back_populates="items",
         foreign_keys=[order_id],
+        overlaps="items",
+    )
+
+    product: Mapped["Product"] = relationship(
+        "Product",
+        foreign_keys=[product_id],
+        overlaps="order_items",
+    )
+
+    seller: Mapped["Seller"] = relationship(
+        "Seller",
+        foreign_keys=[seller_id],
     )
 
     __table_args__ = (
@@ -259,7 +282,13 @@ class OrderSubitem(Base):
     order: Mapped["Order"] = relationship(
         "Order",
         foreign_keys=[order_id],
-        back_populates="order_subitems",
+        back_populates="subitems",
+        overlaps="subitems",
+    )
+
+    seller: Mapped["Seller"] = relationship(
+        "Seller",
+        foreign_keys=[seller_id],
     )
 
     __table_args__ = (
@@ -333,6 +362,12 @@ class Payment(Base):
         comment="Payment creation timestamp",
     )
 
+    order: Mapped["Order"] = relationship(
+        "Order",
+        back_populates="payments",
+        foreign_keys=[order_id],
+    )
+
     __table_args__ = (
         UniqueConstraint(
             "order_id", "idempotency_key", name="uq_payment_order_idempotency_key"
@@ -391,6 +426,16 @@ class Commission(Base):
         server_default=func.now(),
         nullable=False,
         comment="Commission creation timestamp",
+    )
+
+    seller: Mapped["Seller"] = relationship(
+        "Seller",
+        foreign_keys=[seller_id],
+    )
+
+    order_subitem: Mapped["OrderSubitem"] = relationship(
+        "OrderSubitem",
+        foreign_keys=[order_subitem_id],
     )
 
     __table_args__ = (

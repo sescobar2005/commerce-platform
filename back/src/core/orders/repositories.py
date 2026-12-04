@@ -49,8 +49,8 @@ class OrderRepository:
         return (
             self.db.query(Order)
             .options(
-                joinedload(Order.order_items),
-                joinedload(Order.order_subitems),
+                joinedload(Order.items),
+                joinedload(Order.subitems),
             )
             .filter(Order.order_id == order_id)
             .first()
@@ -73,8 +73,8 @@ class OrderRepository:
         return (
             self.db.query(Order)
             .options(
-                selectinload(Order.order_items),
-                selectinload(Order.order_subitems),
+                selectinload(Order.items),
+                selectinload(Order.subitems),
             )
             .filter(Order.order_id == order_id)
             .with_for_update()
