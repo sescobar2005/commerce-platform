@@ -277,10 +277,6 @@ class ProductReviewResponseCreateRequest(BaseModel):
         ...,
         description="Product review being responded to",
     )
-    seller_id: UUID = Field(
-        ...,
-        description="Seller who wrote the response",
-    )
     content: str = Field(
         ...,
         min_length=1,
@@ -324,10 +320,6 @@ class StoreReviewResponseCreateRequest(BaseModel):
     store_review_id: UUID = Field(
         ...,
         description="Store review being responded to",
-    )
-    seller_id: UUID = Field(
-        ...,
-        description="Seller who wrote the response",
     )
     content: str = Field(
         ...,

@@ -49,6 +49,7 @@ from src.core.reviews.exceptions import (
     ReviewIneligibleError,
     ReviewNotEditableError,
     ReviewNotFoundError,
+    ReportNotFoundError,
     ReviewOwnershipError,
     ResponseNotEditableError,
     ResponseNotFoundError,
@@ -59,11 +60,15 @@ from src.core.reviews.exceptions import (
 from src.core.reviews.repositories import (
     ProductReviewAppealRepository,
     ProductReviewRepository,
+    ProductReviewResponseAppealRepository,
     ProductReviewResponseRepository,
     ProductReviewReportRepository,
+    ProductReviewResponseReportRepository,
     StoreReviewAppealRepository,
     StoreReviewRepository,
+    StoreReviewResponseAppealRepository,
     StoreReviewResponseRepository,
+    StoreReviewResponseReportRepository,
     StoreReviewReportRepository,
 )
 from src.core.reviews.schemas import (
@@ -74,6 +79,7 @@ from src.core.reviews.schemas import (
     ProductReviewResponseCreateRequest,
     ProductReviewResponseReportCreateRequest,
     ProductReviewResponseReportUpdateRequest,
+    ProductReviewResponseAppealUpdateRequest,
     ProductReviewResponseUpdateRequest,
     ProductReviewReportCreateRequest,
     ProductReviewReportUpdateRequest,
@@ -86,6 +92,7 @@ from src.core.reviews.schemas import (
     StoreReviewAppealCreateRequest,
     StoreReviewAppealUpdateRequest,
     StoreReviewCreateRequest,
+    StoreReviewResponseAppealUpdateRequest,
     StoreReviewResponseCreateRequest,
     StoreReviewResponseReportCreateRequest,
     StoreReviewResponseReportUpdateRequest,
@@ -1686,6 +1693,65 @@ class TestProductReviewAppeal:
         session.close()
 
 
+    def test_decide_product_review_appeal_already_resolved(self):
+        """Resolved product review appeal cannot be decided again."""
+        session = _create_session()
+        service = ReviewService(session)
+        appeal_repo = ProductReviewAppealRepository(session)
+
+        appeal = ProductReviewAppeal(
+            appeal_id=_uid(),
+            product_review_id=_uid(),
+            appellant_id=_uid(),
+            justification="Unfair!",
+            status=AppealStatus.RESOLVED,
+            reviewed_by=_uid(),
+        )
+        appeal_repo.add(appeal)
+        session.commit()
+
+        request = ProductReviewAppealUpdateRequest(
+            status=AppealStatus.DISMISSED,
+        )
+        deciding_admin = _make_current_user(is_admin=True)
+
+        with pytest.raises(AppealDecisionError):
+            service.decide_product_review_appeal(
+                str(appeal.appeal_id), request, deciding_admin
+            )
+
+        session.close()
+
+    def test_decide_product_review_appeal_already_dismissed(self):
+        """Dismissed product review appeal cannot be decided again."""
+        session = _create_session()
+        service = ReviewService(session)
+        appeal_repo = ProductReviewAppealRepository(session)
+
+        appeal = ProductReviewAppeal(
+            appeal_id=_uid(),
+            product_review_id=_uid(),
+            appellant_id=_uid(),
+            justification="Unfair!",
+            status=AppealStatus.DISMISSED,
+            reviewed_by=_uid(),
+        )
+        appeal_repo.add(appeal)
+        session.commit()
+
+        request = ProductReviewAppealUpdateRequest(
+            status=AppealStatus.RESOLVED,
+        )
+        deciding_admin = _make_current_user(is_admin=True)
+
+        with pytest.raises(AppealDecisionError):
+            service.decide_product_review_appeal(
+                str(appeal.appeal_id), request, deciding_admin
+            )
+
+        session.close()
+
+
 # ---------------------------------------------------------------------------
 # Store Review Creation Tests
 # ---------------------------------------------------------------------------
@@ -2146,6 +2212,186 @@ class TestPublicVisibility:
 
         assert service.is_response_publicly_visible(response, parent_review) is False
 
+    def test_is_response_publicly_visible_no_appeal(self):
+        """Published response with no appeal is visible."""
+        session = _create_session()
+        service = ReviewService(session)
+
+        response = ProductReviewResponse(
+            response_id=_uid(),
+            product_review_id=_uid(),
+            seller_id=_uid(),
+            content="Thanks!",
+            status=ReviewStatus.PUBLISHED,
+        )
+        parent_review = ProductReview(
+            review_id=_uid(),
+            product_id=_uid(),
+            user_id=_uid(),
+            order_id=_uid(),
+            order_item_id=_uid(),
+            order_subitem_id=_uid(),
+            rating=5,
+            title="Great",
+            content="Great",
+            status=ReviewStatus.PUBLISHED,
+        )
+
+        assert service.is_response_publicly_visible(response, parent_review) is True
+
+        session.close()
+
+    def test_is_response_publicly_visible_pending_appeal(self):
+        """Published response with pending appeal is not visible."""
+        session = _create_session()
+        service = ReviewService(session)
+
+        response = ProductReviewResponse(
+            response_id=_uid(),
+            product_review_id=_uid(),
+            seller_id=_uid(),
+            content="Thanks!",
+            status=ReviewStatus.PUBLISHED,
+        )
+        parent_review = ProductReview(
+            review_id=_uid(),
+            product_id=_uid(),
+            user_id=_uid(),
+            order_id=_uid(),
+            order_item_id=_uid(),
+            order_subitem_id=_uid(),
+            rating=5,
+            title="Great",
+            content="Great",
+            status=ReviewStatus.PUBLISHED,
+        )
+        appeal = ProductReviewResponseAppeal(
+            appeal_id=_uid(),
+            product_review_response_id=str(response.response_id),
+            appellant_id=_uid(),
+            justification="Unfair response!",
+            status=AppealStatus.PENDING,
+        )
+        service.product_review_response_appeal_repo.add(appeal)
+        session.commit()
+
+        assert service.is_response_publicly_visible(response, parent_review) is False
+
+        session.close()
+
+    def test_is_response_publicly_visible_resolved_appeal(self):
+        """Published response with resolved appeal is visible."""
+        session = _create_session()
+        service = ReviewService(session)
+
+        response = ProductReviewResponse(
+            response_id=_uid(),
+            product_review_id=_uid(),
+            seller_id=_uid(),
+            content="Thanks!",
+            status=ReviewStatus.PUBLISHED,
+        )
+        parent_review = ProductReview(
+            review_id=_uid(),
+            product_id=_uid(),
+            user_id=_uid(),
+            order_id=_uid(),
+            order_item_id=_uid(),
+            order_subitem_id=_uid(),
+            rating=5,
+            title="Great",
+            content="Great",
+            status=ReviewStatus.PUBLISHED,
+        )
+        appeal = ProductReviewResponseAppeal(
+            appeal_id=_uid(),
+            product_review_response_id=str(response.response_id),
+            appellant_id=_uid(),
+            justification="Unfair response!",
+            status=AppealStatus.RESOLVED,
+        )
+        service.product_review_response_appeal_repo.add(appeal)
+        session.commit()
+
+        assert service.is_response_publicly_visible(response, parent_review) is True
+
+        session.close()
+
+    def test_is_response_publicly_visible_dismissed_appeal(self):
+        """Published response with dismissed appeal is visible."""
+        session = _create_session()
+        service = ReviewService(session)
+
+        response = ProductReviewResponse(
+            response_id=_uid(),
+            product_review_id=_uid(),
+            seller_id=_uid(),
+            content="Thanks!",
+            status=ReviewStatus.PUBLISHED,
+        )
+        parent_review = ProductReview(
+            review_id=_uid(),
+            product_id=_uid(),
+            user_id=_uid(),
+            order_id=_uid(),
+            order_item_id=_uid(),
+            order_subitem_id=_uid(),
+            rating=5,
+            title="Great",
+            content="Great",
+            status=ReviewStatus.PUBLISHED,
+        )
+        appeal = ProductReviewResponseAppeal(
+            appeal_id=_uid(),
+            product_review_response_id=str(response.response_id),
+            appellant_id=_uid(),
+            justification="Unfair response!",
+            status=AppealStatus.DISMISSED,
+        )
+        service.product_review_response_appeal_repo.add(appeal)
+        session.commit()
+
+        assert service.is_response_publicly_visible(response, parent_review) is True
+
+        session.close()
+
+    def test_is_response_publicly_visible_store_response_pending_appeal(self):
+        """Published store response with pending appeal is not visible."""
+        session = _create_session()
+        service = ReviewService(session)
+
+        response = StoreReviewResponse(
+            response_id=_uid(),
+            store_review_id=_uid(),
+            seller_id=_uid(),
+            content="Thanks!",
+            status=ReviewStatus.PUBLISHED,
+        )
+        parent_review = StoreReview(
+            store_review_id=_uid(),
+            store_id=_uid(),
+            user_id=_uid(),
+            order_id=_uid(),
+            order_subitem_id=_uid(),
+            rating=5,
+            title="Great",
+            content="Great",
+            status=ReviewStatus.PUBLISHED,
+        )
+        appeal = StoreReviewResponseAppeal(
+            appeal_id=_uid(),
+            store_review_response_id=str(response.response_id),
+            appellant_id=_uid(),
+            justification="Unfair response!",
+            status=AppealStatus.PENDING,
+        )
+        service.store_review_response_appeal_repo.add(appeal)
+        session.commit()
+
+        assert service.is_response_publicly_visible(response, parent_review) is False
+
+        session.close()
+
     def test_get_public_product_reviews_excludes_hidden_deleted(self):
         """Public listing excludes hidden and deleted reviews."""
         session = _create_session()
@@ -2204,6 +2450,193 @@ class TestPublicVisibility:
         assert str(result.items[0].review_id) == str(published.review_id)
         assert result.total_reviews == 1
         assert result.average_rating == 5.0
+
+        session.close()
+
+
+# ---------------------------------------------------------------------------
+# Review Get-By-ID Tests
+# ---------------------------------------------------------------------------
+
+class TestReviewGetById:
+    """Tests for ReviewService get-by-ID methods with visibility policy."""
+
+    def test_get_product_review_by_id_published(self):
+        """Published product review is returned."""
+        session = _create_session()
+        service = ReviewService(session)
+        repo = ProductReviewRepository(session)
+
+        user_id = _uid()
+        review = ProductReview(
+            review_id=_uid(),
+            product_id=_uid(),
+            user_id=user_id,
+            order_id=_uid(),
+            order_item_id=_uid(),
+            order_subitem_id=_uid(),
+            rating=5,
+            title="Great",
+            content="Great",
+            status=ReviewStatus.PUBLISHED,
+        )
+        repo.add(review)
+        session.commit()
+
+        result = service.get_product_review_by_id(str(review.review_id))
+        assert result.review_id == review.review_id
+        assert result.status == ReviewStatus.PUBLISHED
+
+        session.close()
+
+    def test_get_product_review_by_id_not_found(self):
+        """Non-existent product review raises ReviewNotFoundError."""
+        session = _create_session()
+        service = ReviewService(session)
+
+        with pytest.raises(ReviewNotFoundError):
+            service.get_product_review_by_id(_uid())
+
+        session.close()
+
+    def test_get_product_review_by_id_hidden(self):
+        """Hidden product review raises ReviewNotFoundError."""
+        session = _create_session()
+        service = ReviewService(session)
+        repo = ProductReviewRepository(session)
+
+        review = ProductReview(
+            review_id=_uid(),
+            product_id=_uid(),
+            user_id=_uid(),
+            order_id=_uid(),
+            order_item_id=_uid(),
+            order_subitem_id=_uid(),
+            rating=1,
+            title="Bad",
+            content="Bad",
+            status=ReviewStatus.HIDDEN,
+        )
+        repo.add(review)
+        session.commit()
+
+        with pytest.raises(ReviewNotFoundError):
+            service.get_product_review_by_id(str(review.review_id))
+
+        session.close()
+
+    def test_get_product_review_by_id_deleted(self):
+        """Deleted product review raises ReviewNotFoundError."""
+        session = _create_session()
+        service = ReviewService(session)
+        repo = ProductReviewRepository(session)
+
+        review = ProductReview(
+            review_id=_uid(),
+            product_id=_uid(),
+            user_id=_uid(),
+            order_id=_uid(),
+            order_item_id=_uid(),
+            order_subitem_id=_uid(),
+            rating=1,
+            title="Bad",
+            content="Bad",
+            status=ReviewStatus.DELETED,
+            deleted_at=datetime.now(timezone.utc),
+        )
+        repo.add(review)
+        session.commit()
+
+        with pytest.raises(ReviewNotFoundError):
+            service.get_product_review_by_id(str(review.review_id))
+
+        session.close()
+
+    def test_get_store_review_by_id_published(self):
+        """Published store review is returned."""
+        session = _create_session()
+        service = ReviewService(session)
+        repo = StoreReviewRepository(session)
+
+        user_id = _uid()
+        review = StoreReview(
+            store_review_id=_uid(),
+            store_id=_uid(),
+            user_id=user_id,
+            order_id=_uid(),
+            order_subitem_id=_uid(),
+            rating=5,
+            title="Great",
+            content="Great",
+            status=ReviewStatus.PUBLISHED,
+        )
+        repo.add(review)
+        session.commit()
+
+        result = service.get_store_review_by_id(str(review.store_review_id))
+        assert result.store_review_id == review.store_review_id
+        assert result.status == ReviewStatus.PUBLISHED
+
+        session.close()
+
+    def test_get_store_review_by_id_not_found(self):
+        """Non-existent store review raises ReviewNotFoundError."""
+        session = _create_session()
+        service = ReviewService(session)
+
+        with pytest.raises(ReviewNotFoundError):
+            service.get_store_review_by_id(_uid())
+
+        session.close()
+
+    def test_get_store_review_by_id_hidden(self):
+        """Hidden store review raises ReviewNotFoundError."""
+        session = _create_session()
+        service = ReviewService(session)
+        repo = StoreReviewRepository(session)
+
+        review = StoreReview(
+            store_review_id=_uid(),
+            store_id=_uid(),
+            user_id=_uid(),
+            order_id=_uid(),
+            order_subitem_id=_uid(),
+            rating=1,
+            title="Bad",
+            content="Bad",
+            status=ReviewStatus.HIDDEN,
+        )
+        repo.add(review)
+        session.commit()
+
+        with pytest.raises(ReviewNotFoundError):
+            service.get_store_review_by_id(str(review.store_review_id))
+
+        session.close()
+
+    def test_get_store_review_by_id_deleted(self):
+        """Deleted store review raises ReviewNotFoundError."""
+        session = _create_session()
+        service = ReviewService(session)
+        repo = StoreReviewRepository(session)
+
+        review = StoreReview(
+            store_review_id=_uid(),
+            store_id=_uid(),
+            user_id=_uid(),
+            order_id=_uid(),
+            order_subitem_id=_uid(),
+            rating=1,
+            title="Bad",
+            content="Bad",
+            status=ReviewStatus.DELETED,
+            deleted_at=datetime.now(timezone.utc),
+        )
+        repo.add(review)
+        session.commit()
+
+        with pytest.raises(ReviewNotFoundError):
+            service.get_store_review_by_id(str(review.store_review_id))
 
         session.close()
 
@@ -2269,5 +2702,2225 @@ class TestRatingAggregates:
         # Only published reviews count: (5 + 1) / 2 = 3.0
         assert result.average_rating == 3.0
         assert result.total_reviews == 2
+
+        session.close()
+
+
+# ---------------------------------------------------------------------------
+# Review Pagination Tests
+# ---------------------------------------------------------------------------
+
+class TestReviewPagination:
+    """Tests for published-only pagination totals."""
+
+    def test_product_review_pagination_excludes_hidden_from_total(self):
+        """Hidden reviews excluded from product review pagination total."""
+        session = _create_session()
+        service = ReviewService(session)
+        repo = ProductReviewRepository(session)
+
+        product_id = _uid()
+        user_id = _uid()
+
+        # Create 2 published + 1 hidden review
+        for i, status in enumerate(
+            [ReviewStatus.PUBLISHED, ReviewStatus.PUBLISHED, ReviewStatus.HIDDEN]
+        ):
+            review = ProductReview(
+                review_id=_uid(),
+                product_id=product_id,
+                user_id=user_id,
+                order_id=_uid(),
+                order_item_id=_uid(),
+                order_subitem_id=_uid(),
+                rating=5 if i < 2 else 1,
+                title=f"Review {i}",
+                content=f"Content {i}",
+                status=status,
+            )
+            repo.add(review)
+        session.commit()
+
+        result = service.get_public_product_reviews(product_id, skip=0, limit=10)
+
+        assert result.total == 2
+        assert result.total_reviews == 2
+        assert result.total_pages == 1
+        assert len(result.items) == 2
+        assert all(r.status == ReviewStatus.PUBLISHED for r in result.items)
+
+        session.close()
+
+    def test_product_review_pagination_excludes_deleted_from_total(self):
+        """Deleted reviews excluded from product review pagination total."""
+        session = _create_session()
+        service = ReviewService(session)
+        repo = ProductReviewRepository(session)
+
+        product_id = _uid()
+        user_id = _uid()
+
+        # Create 1 published + 1 deleted review
+        published = ProductReview(
+            review_id=_uid(),
+            product_id=product_id,
+            user_id=user_id,
+            order_id=_uid(),
+            order_item_id=_uid(),
+            order_subitem_id=_uid(),
+            rating=5,
+            title="Published",
+            content="Published",
+            status=ReviewStatus.PUBLISHED,
+        )
+        deleted = ProductReview(
+            review_id=_uid(),
+            product_id=product_id,
+            user_id=user_id,
+            order_id=_uid(),
+            order_item_id=_uid(),
+            order_subitem_id=_uid(),
+            rating=1,
+            title="Deleted",
+            content="Deleted",
+            status=ReviewStatus.DELETED,
+            deleted_at=datetime.now(timezone.utc),
+        )
+        repo.add(published)
+        repo.add(deleted)
+        session.commit()
+
+        result = service.get_public_product_reviews(product_id, skip=0, limit=10)
+
+        assert result.total == 1
+        assert result.total_reviews == 1
+        assert result.total_pages == 1
+        assert len(result.items) == 1
+        assert result.items[0].status == ReviewStatus.PUBLISHED
+
+        session.close()
+
+    def test_product_review_pagination_published_counted_correctly(self):
+        """Published reviews counted correctly in pagination total."""
+        session = _create_session()
+        service = ReviewService(session)
+        repo = ProductReviewRepository(session)
+
+        product_id = _uid()
+        user_id = _uid()
+
+        # Create 5 published reviews
+        for i in range(5):
+            review = ProductReview(
+                review_id=_uid(),
+                product_id=product_id,
+                user_id=user_id,
+                order_id=_uid(),
+                order_item_id=_uid(),
+                order_subitem_id=_uid(),
+                rating=5,
+                title=f"Review {i}",
+                content=f"Content {i}",
+                status=ReviewStatus.PUBLISHED,
+            )
+            repo.add(review)
+        session.commit()
+
+        result = service.get_public_product_reviews(product_id, skip=0, limit=10)
+
+        assert result.total == 5
+        assert result.total_reviews == 5
+        assert result.total_pages == 1
+        assert len(result.items) == 5
+
+        session.close()
+
+    def test_product_review_pagination_metadata_consistent(self):
+        """Pagination metadata consistent with returned published items."""
+        session = _create_session()
+        service = ReviewService(session)
+        repo = ProductReviewRepository(session)
+
+        product_id = _uid()
+        user_id = _uid()
+
+        # Create 5 published + 2 hidden reviews
+        for i in range(5):
+            review = ProductReview(
+                review_id=_uid(),
+                product_id=product_id,
+                user_id=user_id,
+                order_id=_uid(),
+                order_item_id=_uid(),
+                order_subitem_id=_uid(),
+                rating=5,
+                title=f"Published {i}",
+                content=f"Content {i}",
+                status=ReviewStatus.PUBLISHED,
+            )
+            repo.add(review)
+        for i in range(2):
+            review = ProductReview(
+                review_id=_uid(),
+                product_id=product_id,
+                user_id=user_id,
+                order_id=_uid(),
+                order_item_id=_uid(),
+                order_subitem_id=_uid(),
+                rating=1,
+                title=f"Hidden {i}",
+                content=f"Content {i}",
+                status=ReviewStatus.HIDDEN,
+            )
+            repo.add(review)
+        session.commit()
+
+        # Page 1, limit 2
+        result = service.get_public_product_reviews(product_id, skip=0, limit=2)
+
+        assert result.total == 5
+        assert result.total_reviews == 5
+        assert result.page == 1
+        assert result.page_size == 2
+        assert result.total_pages == 3
+        assert len(result.items) == 2
+        assert all(r.status == ReviewStatus.PUBLISHED for r in result.items)
+
+        # Page 2, limit 2
+        result2 = service.get_public_product_reviews(product_id, skip=2, limit=2)
+
+        assert result2.total == 5
+        assert result2.total_pages == 3
+        assert len(result2.items) == 2
+        assert all(r.status == ReviewStatus.PUBLISHED for r in result2.items)
+
+        session.close()
+
+    def test_store_review_pagination_excludes_hidden_from_total(self):
+        """Hidden reviews excluded from store review pagination total."""
+        session = _create_session()
+        service = ReviewService(session)
+        repo = StoreReviewRepository(session)
+
+        store_id = _uid()
+        user_id = _uid()
+
+        # Create 2 published + 1 hidden review
+        for i, status in enumerate(
+            [ReviewStatus.PUBLISHED, ReviewStatus.PUBLISHED, ReviewStatus.HIDDEN]
+        ):
+            review = StoreReview(
+                store_review_id=_uid(),
+                store_id=store_id,
+                user_id=user_id,
+                order_id=_uid(),
+                order_subitem_id=_uid(),
+                rating=5 if i < 2 else 1,
+                title=f"Review {i}",
+                content=f"Content {i}",
+                status=status,
+            )
+            repo.add(review)
+        session.commit()
+
+        result = service.get_public_store_reviews(store_id, skip=0, limit=10)
+
+        assert result.total == 2
+        assert result.total_reviews == 2
+        assert result.total_pages == 1
+        assert len(result.items) == 2
+        assert all(r.status == ReviewStatus.PUBLISHED for r in result.items)
+
+        session.close()
+
+    def test_store_review_pagination_excludes_deleted_from_total(self):
+        """Deleted reviews excluded from store review pagination total."""
+        session = _create_session()
+        service = ReviewService(session)
+        repo = StoreReviewRepository(session)
+
+        store_id = _uid()
+        user_id = _uid()
+
+        # Create 1 published + 1 deleted review
+        published = StoreReview(
+            store_review_id=_uid(),
+            store_id=store_id,
+            user_id=user_id,
+            order_id=_uid(),
+            order_subitem_id=_uid(),
+            rating=5,
+            title="Published",
+            content="Published",
+            status=ReviewStatus.PUBLISHED,
+        )
+        deleted = StoreReview(
+            store_review_id=_uid(),
+            store_id=store_id,
+            user_id=user_id,
+            order_id=_uid(),
+            order_subitem_id=_uid(),
+            rating=1,
+            title="Deleted",
+            content="Deleted",
+            status=ReviewStatus.DELETED,
+            deleted_at=datetime.now(timezone.utc),
+        )
+        repo.add(published)
+        repo.add(deleted)
+        session.commit()
+
+        result = service.get_public_store_reviews(store_id, skip=0, limit=10)
+
+        assert result.total == 1
+        assert result.total_reviews == 1
+        assert result.total_pages == 1
+        assert len(result.items) == 1
+        assert result.items[0].status == ReviewStatus.PUBLISHED
+
+        session.close()
+
+    def test_store_review_pagination_metadata_consistent(self):
+        """Store review pagination metadata consistent with returned items."""
+        session = _create_session()
+        service = ReviewService(session)
+        repo = StoreReviewRepository(session)
+
+        store_id = _uid()
+        user_id = _uid()
+
+        # Create 5 published + 2 deleted reviews
+        for i in range(5):
+            review = StoreReview(
+                store_review_id=_uid(),
+                store_id=store_id,
+                user_id=user_id,
+                order_id=_uid(),
+                order_subitem_id=_uid(),
+                rating=5,
+                title=f"Published {i}",
+                content=f"Content {i}",
+                status=ReviewStatus.PUBLISHED,
+            )
+            repo.add(review)
+        for i in range(2):
+            review = StoreReview(
+                store_review_id=_uid(),
+                store_id=store_id,
+                user_id=user_id,
+                order_id=_uid(),
+                order_subitem_id=_uid(),
+                rating=1,
+                title=f"Deleted {i}",
+                content=f"Content {i}",
+                status=ReviewStatus.DELETED,
+                deleted_at=datetime.now(timezone.utc),
+            )
+            repo.add(review)
+        session.commit()
+
+        result = service.get_public_store_reviews(store_id, skip=0, limit=2)
+
+        assert result.total == 5
+        assert result.total_reviews == 5
+        assert result.page == 1
+        assert result.page_size == 2
+        assert result.total_pages == 3
+        assert len(result.items) == 2
+        assert all(r.status == ReviewStatus.PUBLISHED for r in result.items)
+
+        result2 = service.get_public_store_reviews(store_id, skip=2, limit=2)
+
+        assert result2.total == 5
+        assert result2.total_pages == 3
+        assert len(result2.items) == 2
+        assert all(r.status == ReviewStatus.PUBLISHED for r in result2.items)
+
+        session.close()
+
+
+# ---------------------------------------------------------------------------
+# Store Review Appeal Decision Tests
+# ---------------------------------------------------------------------------
+
+class TestStoreReviewAppealDecision:
+    """Tests for store review appeal decision guards."""
+
+    def test_decide_store_review_appeal_pending_succeeds(self):
+        """Pending store review appeal can be decided."""
+        session = _create_session()
+        service = ReviewService(session)
+        appeal_repo = StoreReviewAppealRepository(session)
+
+        appeal = StoreReviewAppeal(
+            appeal_id=_uid(),
+            store_review_id=_uid(),
+            appellant_id=_uid(),
+            justification="Unfair!",
+            status=AppealStatus.PENDING,
+            reviewed_by=_uid(),
+        )
+        appeal_repo.add(appeal)
+        session.commit()
+
+        request = StoreReviewAppealUpdateRequest(
+            status=AppealStatus.RESOLVED,
+        )
+        deciding_admin = _make_current_user(is_admin=True)
+
+        result = service.decide_store_review_appeal(
+            str(appeal.appeal_id), request, deciding_admin
+        )
+
+        assert result.status == AppealStatus.RESOLVED
+        assert str(result.reviewed_by) == deciding_admin.user_id
+
+        session.close()
+
+    def test_decide_store_review_appeal_already_resolved_rejected(self):
+        """Resolved store review appeal cannot be decided again."""
+        session = _create_session()
+        service = ReviewService(session)
+        appeal_repo = StoreReviewAppealRepository(session)
+
+        appeal = StoreReviewAppeal(
+            appeal_id=_uid(),
+            store_review_id=_uid(),
+            appellant_id=_uid(),
+            justification="Unfair!",
+            status=AppealStatus.RESOLVED,
+            reviewed_by=_uid(),
+        )
+        appeal_repo.add(appeal)
+        session.commit()
+
+        request = StoreReviewAppealUpdateRequest(
+            status=AppealStatus.DISMISSED,
+        )
+        deciding_admin = _make_current_user(is_admin=True)
+
+        with pytest.raises(AppealDecisionError):
+            service.decide_store_review_appeal(
+                str(appeal.appeal_id), request, deciding_admin
+            )
+
+        session.close()
+
+    def test_decide_store_review_appeal_already_dismissed_rejected(self):
+        """Dismissed store review appeal cannot be decided again."""
+        session = _create_session()
+        service = ReviewService(session)
+        appeal_repo = StoreReviewAppealRepository(session)
+
+        appeal = StoreReviewAppeal(
+            appeal_id=_uid(),
+            store_review_id=_uid(),
+            appellant_id=_uid(),
+            justification="Unfair!",
+            status=AppealStatus.DISMISSED,
+            reviewed_by=_uid(),
+        )
+        appeal_repo.add(appeal)
+        session.commit()
+
+        request = StoreReviewAppealUpdateRequest(
+            status=AppealStatus.RESOLVED,
+        )
+        deciding_admin = _make_current_user(is_admin=True)
+
+        with pytest.raises(AppealDecisionError):
+            service.decide_store_review_appeal(
+                str(appeal.appeal_id), request, deciding_admin
+            )
+
+        session.close()
+
+
+# ---------------------------------------------------------------------------
+# Product Review Response Appeal Decision Tests
+# ---------------------------------------------------------------------------
+
+class TestProductReviewResponseAppealDecision:
+    """Tests for product review response appeal decision guards."""
+
+    def test_decide_product_review_response_appeal_pending_succeeds(self):
+        """Pending product review response appeal can be decided."""
+        session = _create_session()
+        service = ReviewService(session)
+        appeal_repo = ProductReviewResponseAppealRepository(session)
+
+        appeal = ProductReviewResponseAppeal(
+            appeal_id=_uid(),
+            product_review_response_id=_uid(),
+            appellant_id=_uid(),
+            justification="Unfair response!",
+            status=AppealStatus.PENDING,
+            reviewed_by=_uid(),
+        )
+        appeal_repo.add(appeal)
+        session.commit()
+
+        request = ProductReviewResponseAppealUpdateRequest(
+            status=AppealStatus.RESOLVED,
+        )
+        deciding_admin = _make_current_user(is_admin=True)
+
+        result = service.decide_product_review_response_appeal(
+            str(appeal.appeal_id), request, deciding_admin
+        )
+
+        assert result.status == AppealStatus.RESOLVED
+        assert str(result.reviewed_by) == deciding_admin.user_id
+
+        session.close()
+
+    def test_decide_product_review_response_appeal_already_resolved_rejected(
+        self
+    ):
+        """Resolved product review response appeal cannot be decided again."""
+        session = _create_session()
+        service = ReviewService(session)
+        appeal_repo = ProductReviewResponseAppealRepository(session)
+
+        appeal = ProductReviewResponseAppeal(
+            appeal_id=_uid(),
+            product_review_response_id=_uid(),
+            appellant_id=_uid(),
+            justification="Unfair response!",
+            status=AppealStatus.RESOLVED,
+            reviewed_by=_uid(),
+        )
+        appeal_repo.add(appeal)
+        session.commit()
+
+        request = ProductReviewResponseAppealUpdateRequest(
+            status=AppealStatus.DISMISSED,
+        )
+        deciding_admin = _make_current_user(is_admin=True)
+
+        with pytest.raises(AppealDecisionError):
+            service.decide_product_review_response_appeal(
+                str(appeal.appeal_id), request, deciding_admin
+            )
+
+        session.close()
+
+    def test_decide_product_review_response_appeal_already_dismissed_rejected(
+        self
+    ):
+        """Dismissed product review response appeal cannot be decided again."""
+        session = _create_session()
+        service = ReviewService(session)
+        appeal_repo = ProductReviewResponseAppealRepository(session)
+
+        appeal = ProductReviewResponseAppeal(
+            appeal_id=_uid(),
+            product_review_response_id=_uid(),
+            appellant_id=_uid(),
+            justification="Unfair response!",
+            status=AppealStatus.DISMISSED,
+            reviewed_by=_uid(),
+        )
+        appeal_repo.add(appeal)
+        session.commit()
+
+        request = ProductReviewResponseAppealUpdateRequest(
+            status=AppealStatus.RESOLVED,
+        )
+        deciding_admin = _make_current_user(is_admin=True)
+
+        with pytest.raises(AppealDecisionError):
+            service.decide_product_review_response_appeal(
+                str(appeal.appeal_id), request, deciding_admin
+            )
+
+        session.close()
+
+
+# ---------------------------------------------------------------------------
+# Store Review Response Appeal Decision Tests
+# ---------------------------------------------------------------------------
+
+class TestStoreReviewResponseAppealDecision:
+    """Tests for store review response appeal decision guards."""
+
+    def test_decide_store_review_response_appeal_pending_succeeds(self):
+        """Pending store review response appeal can be decided."""
+        session = _create_session()
+        service = ReviewService(session)
+        appeal_repo = StoreReviewResponseAppealRepository(session)
+
+        appeal = StoreReviewResponseAppeal(
+            appeal_id=_uid(),
+            store_review_response_id=_uid(),
+            appellant_id=_uid(),
+            justification="Unfair response!",
+            status=AppealStatus.PENDING,
+            reviewed_by=_uid(),
+        )
+        appeal_repo.add(appeal)
+        session.commit()
+
+        request = StoreReviewResponseAppealUpdateRequest(
+            status=AppealStatus.RESOLVED,
+        )
+        deciding_admin = _make_current_user(is_admin=True)
+
+        result = service.decide_store_review_response_appeal(
+            str(appeal.appeal_id), request, deciding_admin
+        )
+
+        assert result.status == AppealStatus.RESOLVED
+        assert str(result.reviewed_by) == deciding_admin.user_id
+
+        session.close()
+
+    def test_decide_store_review_response_appeal_already_resolved_rejected(
+        self
+    ):
+        """Resolved store review response appeal cannot be decided again."""
+        session = _create_session()
+        service = ReviewService(session)
+        appeal_repo = StoreReviewResponseAppealRepository(session)
+
+        appeal = StoreReviewResponseAppeal(
+            appeal_id=_uid(),
+            store_review_response_id=_uid(),
+            appellant_id=_uid(),
+            justification="Unfair response!",
+            status=AppealStatus.RESOLVED,
+            reviewed_by=_uid(),
+        )
+        appeal_repo.add(appeal)
+        session.commit()
+
+        request = StoreReviewResponseAppealUpdateRequest(
+            status=AppealStatus.DISMISSED,
+        )
+        deciding_admin = _make_current_user(is_admin=True)
+
+        with pytest.raises(AppealDecisionError):
+            service.decide_store_review_response_appeal(
+                str(appeal.appeal_id), request, deciding_admin
+            )
+
+        session.close()
+
+    def test_decide_store_review_response_appeal_already_dismissed_rejected(
+        self
+    ):
+        """Dismissed store review response appeal cannot be decided again."""
+        session = _create_session()
+        service = ReviewService(session)
+        appeal_repo = StoreReviewResponseAppealRepository(session)
+
+        appeal = StoreReviewResponseAppeal(
+            appeal_id=_uid(),
+            store_review_response_id=_uid(),
+            appellant_id=_uid(),
+            justification="Unfair response!",
+            status=AppealStatus.DISMISSED,
+            reviewed_by=_uid(),
+        )
+        appeal_repo.add(appeal)
+        session.commit()
+
+        request = StoreReviewResponseAppealUpdateRequest(
+            status=AppealStatus.RESOLVED,
+        )
+        deciding_admin = _make_current_user(is_admin=True)
+
+        with pytest.raises(AppealDecisionError):
+            service.decide_store_review_response_appeal(
+                str(appeal.appeal_id), request, deciding_admin
+            )
+
+        session.close()
+
+
+# ---------------------------------------------------------------------------
+# Store Review Update Tests
+# ---------------------------------------------------------------------------
+
+class TestStoreReviewUpdate:
+    """Tests for store review update (update_store_review)."""
+
+    def test_update_store_review_success(self):
+        """Successful store review update by owner."""
+        session = _create_session()
+        service = ReviewService(session)
+        repo = StoreReviewRepository(session)
+
+        user_id = _uid()
+        review = StoreReview(
+            store_review_id=_uid(),
+            store_id=_uid(),
+            user_id=user_id,
+            order_id=_uid(),
+            order_subitem_id=_uid(),
+            rating=3,
+            title="Old title",
+            content="Old content",
+            status=ReviewStatus.PUBLISHED,
+        )
+        repo.add(review)
+        session.commit()
+
+        request = StoreReviewUpdateRequest(
+            rating=5,
+            title="New title",
+            content="New content",
+        )
+        current_user = _make_current_user(user_id)
+
+        result = service.update_store_review(
+            str(review.store_review_id), request, current_user
+        )
+
+        assert result.rating == 5
+        assert result.title == "New title"
+        assert result.content == "New content"
+
+        updated = repo.get_by_id(str(review.store_review_id))
+        assert updated.rating == 5
+        assert updated.title == "New title"
+
+        session.close()
+
+    def test_update_store_review_not_found(self):
+        """Update non-existent store review raises ReviewNotFoundError."""
+        session = _create_session()
+        service = ReviewService(session)
+
+        request = StoreReviewUpdateRequest(content="New")
+        current_user = _make_current_user(_uid())
+
+        with pytest.raises(ReviewNotFoundError):
+            service.update_store_review(_uid(), request, current_user)
+
+        session.close()
+
+    def test_update_store_review_not_owner(self):
+        """Non-owner cannot update store review."""
+        session = _create_session()
+        service = ReviewService(session)
+        repo = StoreReviewRepository(session)
+
+        owner_id = _uid()
+        review = StoreReview(
+            store_review_id=_uid(),
+            store_id=_uid(),
+            user_id=owner_id,
+            order_id=_uid(),
+            order_subitem_id=_uid(),
+            rating=3,
+            title="Old",
+            content="Old",
+            status=ReviewStatus.PUBLISHED,
+        )
+        repo.add(review)
+        session.commit()
+
+        request = StoreReviewUpdateRequest(content="New")
+        other_user = _make_current_user(_uid())
+
+        with pytest.raises(ReviewOwnershipError):
+            service.update_store_review(
+                str(review.store_review_id), request, other_user
+            )
+
+        session.close()
+
+    def test_update_store_review_deleted(self):
+        """Cannot update a deleted store review."""
+        session = _create_session()
+        service = ReviewService(session)
+        repo = StoreReviewRepository(session)
+
+        owner_id = _uid()
+        review = StoreReview(
+            store_review_id=_uid(),
+            store_id=_uid(),
+            user_id=owner_id,
+            order_id=_uid(),
+            order_subitem_id=_uid(),
+            rating=3,
+            title="Old",
+            content="Old",
+            status=ReviewStatus.DELETED,
+            deleted_at=datetime.now(timezone.utc),
+        )
+        repo.add(review)
+        session.commit()
+
+        request = StoreReviewUpdateRequest(content="New")
+        current_user = _make_current_user(owner_id)
+
+        with pytest.raises(ReviewNotEditableError):
+            service.update_store_review(
+                str(review.store_review_id), request, current_user
+            )
+
+        session.close()
+
+    def test_update_store_review_outside_30_days(self):
+        """Cannot update store review outside 30-day window."""
+        session = _create_session()
+        service = ReviewService(session)
+        repo = StoreReviewRepository(session)
+
+        owner_id = _uid()
+        old_date = datetime.now(timezone.utc) - timedelta(days=31)
+        review = StoreReview(
+            store_review_id=_uid(),
+            store_id=_uid(),
+            user_id=owner_id,
+            order_id=_uid(),
+            order_subitem_id=_uid(),
+            rating=3,
+            title="Old",
+            content="Old",
+            status=ReviewStatus.PUBLISHED,
+            created_at=old_date,
+        )
+        repo.add(review)
+        session.commit()
+
+        request = StoreReviewUpdateRequest(content="New")
+        current_user = _make_current_user(owner_id)
+
+        with pytest.raises(ReviewNotEditableError):
+            service.update_store_review(
+                str(review.store_review_id), request, current_user
+            )
+
+        session.close()
+
+
+# ---------------------------------------------------------------------------
+# Store Review Deletion Tests
+# ---------------------------------------------------------------------------
+
+class TestStoreReviewDeletion:
+    """Tests for store review deletion (delete_store_review)."""
+
+    def test_delete_store_review_success(self):
+        """Successful store review deletion by owner."""
+        session = _create_session()
+        service = ReviewService(session)
+        repo = StoreReviewRepository(session)
+
+        user_id = _uid()
+        review = StoreReview(
+            store_review_id=_uid(),
+            store_id=_uid(),
+            user_id=user_id,
+            order_id=_uid(),
+            order_subitem_id=_uid(),
+            rating=3,
+            title="Old",
+            content="Old",
+            status=ReviewStatus.PUBLISHED,
+        )
+        repo.add(review)
+        session.commit()
+
+        current_user = _make_current_user(user_id)
+
+        result = service.delete_store_review(
+            str(review.store_review_id), current_user
+        )
+
+        assert result.status == ReviewStatus.DELETED
+        assert result.deleted_at is not None
+
+        deleted = repo.get_by_id(str(review.store_review_id))
+        assert deleted.status == ReviewStatus.DELETED
+
+        session.close()
+
+    def test_delete_store_review_not_owner(self):
+        """Non-owner cannot delete store review."""
+        session = _create_session()
+        service = ReviewService(session)
+        repo = StoreReviewRepository(session)
+
+        owner_id = _uid()
+        review = StoreReview(
+            store_review_id=_uid(),
+            store_id=_uid(),
+            user_id=owner_id,
+            order_id=_uid(),
+            order_subitem_id=_uid(),
+            rating=3,
+            title="Old",
+            content="Old",
+            status=ReviewStatus.PUBLISHED,
+        )
+        repo.add(review)
+        session.commit()
+
+        current_user = _make_current_user(_uid())
+
+        with pytest.raises(ReviewOwnershipError):
+            service.delete_store_review(
+                str(review.store_review_id), current_user
+            )
+
+        session.close()
+
+
+# ---------------------------------------------------------------------------
+# Store Review Moderation Tests
+# ---------------------------------------------------------------------------
+
+class TestStoreReviewModeration:
+    """Tests for store review moderation (moderate_store_review)."""
+
+    def test_moderate_hide_store_review(self):
+        """Moderator can hide a store review."""
+        session = _create_session()
+        service = ReviewService(session)
+        repo = StoreReviewRepository(session)
+
+        review = StoreReview(
+            store_review_id=_uid(),
+            store_id=_uid(),
+            user_id=_uid(),
+            order_id=_uid(),
+            order_subitem_id=_uid(),
+            rating=1,
+            title="Bad",
+            content="Bad",
+            status=ReviewStatus.PUBLISHED,
+        )
+        repo.add(review)
+        session.commit()
+
+        moderator = _make_current_user(is_moderator=True)
+        request = ReviewModerationRequest(status=ReviewStatus.HIDDEN)
+
+        result = service.moderate_store_review(
+            str(review.store_review_id), request, moderator
+        )
+
+        assert result.status == ReviewStatus.HIDDEN
+
+        session.close()
+
+    def test_moderate_restore_store_review_requires_reason(self):
+        """Restoring hidden store review requires a reason."""
+        session = _create_session()
+        service = ReviewService(session)
+        repo = StoreReviewRepository(session)
+
+        review = StoreReview(
+            store_review_id=_uid(),
+            store_id=_uid(),
+            user_id=_uid(),
+            order_id=_uid(),
+            order_subitem_id=_uid(),
+            rating=1,
+            title="Bad",
+            content="Bad",
+            status=ReviewStatus.HIDDEN,
+        )
+        repo.add(review)
+        session.commit()
+
+        moderator = _make_current_user(is_moderator=True)
+        request = ReviewModerationRequest(
+            status=ReviewStatus.PUBLISHED, reason=None
+        )
+
+        with pytest.raises(ModerationError):
+            service.moderate_store_review(
+                str(review.store_review_id), request, moderator
+            )
+
+        session.close()
+
+    def test_moderate_restore_store_review_with_reason(self):
+        """Restoring hidden store review with reason succeeds."""
+        session = _create_session()
+        service = ReviewService(session)
+        repo = StoreReviewRepository(session)
+
+        review = StoreReview(
+            store_review_id=_uid(),
+            store_id=_uid(),
+            user_id=_uid(),
+            order_id=_uid(),
+            order_subitem_id=_uid(),
+            rating=1,
+            title="Bad",
+            content="Bad",
+            status=ReviewStatus.HIDDEN,
+        )
+        repo.add(review)
+        session.commit()
+
+        moderator = _make_current_user(is_moderator=True)
+        request = ReviewModerationRequest(
+            status=ReviewStatus.PUBLISHED, reason="Resolved"
+        )
+
+        result = service.moderate_store_review(
+            str(review.store_review_id), request, moderator
+        )
+
+        assert result.status == ReviewStatus.PUBLISHED
+
+        session.close()
+
+    def test_moderate_store_review_not_hidden_cannot_publish(self):
+        """Cannot publish a non-hidden store review."""
+        session = _create_session()
+        service = ReviewService(session)
+        repo = StoreReviewRepository(session)
+
+        review = StoreReview(
+            store_review_id=_uid(),
+            store_id=_uid(),
+            user_id=_uid(),
+            order_id=_uid(),
+            order_subitem_id=_uid(),
+            rating=3,
+            title="OK",
+            content="OK",
+            status=ReviewStatus.PUBLISHED,
+        )
+        repo.add(review)
+        session.commit()
+
+        moderator = _make_current_user(is_moderator=True)
+        request = ReviewModerationRequest(
+            status=ReviewStatus.PUBLISHED, reason="Fine"
+        )
+
+        with pytest.raises(ModerationError):
+            service.moderate_store_review(
+                str(review.store_review_id), request, moderator
+            )
+
+        session.close()
+
+    def test_moderate_store_review_not_moderator_rejected(self):
+        """Non-moderator cannot moderate store review."""
+        session = _create_session()
+        service = ReviewService(session)
+
+        moderator = _make_current_user()  # not moderator
+        request = ReviewModerationRequest(status=ReviewStatus.HIDDEN)
+
+        with pytest.raises(UnauthorizedModerationError):
+            service.moderate_store_review(_uid(), request, moderator)
+
+        session.close()
+
+
+# ---------------------------------------------------------------------------
+# Store Review Report Tests
+# ---------------------------------------------------------------------------
+
+class TestStoreReviewReport:
+    """Tests for store review reporting (report_store_review)."""
+
+    def test_report_store_review_success(self):
+        """Successful store review report."""
+        session = _create_session()
+        service = ReviewService(session)
+        repo = StoreReviewRepository(session)
+
+        owner_id = _uid()
+        review = StoreReview(
+            store_review_id=_uid(),
+            store_id=_uid(),
+            user_id=owner_id,
+            order_id=_uid(),
+            order_subitem_id=_uid(),
+            rating=1,
+            title="Bad",
+            content="Bad",
+            status=ReviewStatus.PUBLISHED,
+        )
+        repo.add(review)
+        session.commit()
+
+        reporter_id = _uid()
+        request = StoreReviewReportCreateRequest(
+            store_review_id=str(review.store_review_id),
+            reporter_id=reporter_id,
+            reason=ReportReason.SPAM_ADVERTISING,
+            details="Spam content",
+        )
+        current_user = _make_current_user(reporter_id)
+
+        result = service.report_store_review(request, current_user)
+
+        assert result.status == ReportStatus.PENDING
+        assert result.reason == ReportReason.SPAM_ADVERTISING.value
+
+        session.close()
+
+    def test_report_self_store_review_rejected(self):
+        """Cannot report own store review."""
+        session = _create_session()
+        service = ReviewService(session)
+        repo = StoreReviewRepository(session)
+
+        user_id = _uid()
+        review = StoreReview(
+            store_review_id=_uid(),
+            store_id=_uid(),
+            user_id=user_id,
+            order_id=_uid(),
+            order_subitem_id=_uid(),
+            rating=1,
+            title="Bad",
+            content="Bad",
+            status=ReviewStatus.PUBLISHED,
+        )
+        repo.add(review)
+        session.commit()
+
+        request = StoreReviewReportCreateRequest(
+            store_review_id=str(review.store_review_id),
+            reporter_id=user_id,
+            reason=ReportReason.SPAM_ADVERTISING,
+        )
+        current_user = _make_current_user(user_id)
+
+        with pytest.raises(SelfReportError):
+            service.report_store_review(request, current_user)
+
+        session.close()
+
+    def test_report_duplicate_store_review_rejected(self):
+        """Duplicate store review report rejected."""
+        session = _create_session()
+        service = ReviewService(session)
+        repo = StoreReviewRepository(session)
+        report_repo = StoreReviewReportRepository(session)
+
+        user_id = _uid()
+        reporter_id = _uid()
+        review = StoreReview(
+            store_review_id=_uid(),
+            store_id=_uid(),
+            user_id=user_id,
+            order_id=_uid(),
+            order_subitem_id=_uid(),
+            rating=1,
+            title="Bad",
+            content="Bad",
+            status=ReviewStatus.PUBLISHED,
+        )
+        repo.add(review)
+
+        report = StoreReviewReport(
+            report_id=_uid(),
+            store_review_id=str(review.store_review_id),
+            reporter_id=reporter_id,
+            reason=ReportReason.SPAM_ADVERTISING.value,
+            status=ReportStatus.PENDING,
+        )
+        report_repo.add(report)
+        session.commit()
+
+        request = StoreReviewReportCreateRequest(
+            store_review_id=str(review.store_review_id),
+            reporter_id=reporter_id,
+            reason=ReportReason.FALSE_MISLEADING_INFORMATION,
+        )
+        current_user = _make_current_user(reporter_id)
+
+        with pytest.raises(DuplicateReportError):
+            service.report_store_review(request, current_user)
+
+        session.close()
+
+
+# ---------------------------------------------------------------------------
+# Store Review Report Resolution Tests
+# ---------------------------------------------------------------------------
+
+class TestStoreReviewReportResolution:
+    """Tests for store review report resolution (resolve_store_review_report)."""
+
+    def test_resolve_store_review_report(self):
+        """Moderator can resolve a store review report."""
+        session = _create_session()
+        service = ReviewService(session)
+        report_repo = StoreReviewReportRepository(session)
+
+        report = StoreReviewReport(
+            report_id=_uid(),
+            store_review_id=_uid(),
+            reporter_id=_uid(),
+            reason=ReportReason.SPAM_ADVERTISING.value,
+            status=ReportStatus.PENDING,
+        )
+        report_repo.add(report)
+        session.commit()
+
+        moderator = _make_current_user(is_moderator=True)
+        request = StoreReviewReportUpdateRequest(
+            status=ReportStatus.RESOLVED,
+            details="Verified spam",
+        )
+
+        result = service.resolve_store_review_report(
+            str(report.report_id), request, moderator
+        )
+
+        assert result.status == ReportStatus.RESOLVED
+        assert result.details == "Verified spam"
+
+        session.close()
+
+    def test_resolve_store_review_report_not_found(self):
+        """Resolve non-existent store review report raises error."""
+        session = _create_session()
+        service = ReviewService(session)
+
+        moderator = _make_current_user(is_moderator=True)
+        request = StoreReviewReportUpdateRequest(
+            status=ReportStatus.RESOLVED,
+        )
+
+        with pytest.raises(ReportNotFoundError):
+            service.resolve_store_review_report(
+                _uid(), request, moderator
+            )
+
+        session.close()
+
+    def test_resolve_store_review_report_not_moderator(self):
+        """Non-moderator cannot resolve store review report."""
+        session = _create_session()
+        service = ReviewService(session)
+
+        user = _make_current_user()
+        request = StoreReviewReportUpdateRequest(
+            status=ReportStatus.RESOLVED,
+        )
+
+        with pytest.raises(UnauthorizedModerationError):
+            service.resolve_store_review_report(
+                _uid(), request, user
+            )
+
+        session.close()
+
+
+# ---------------------------------------------------------------------------
+# Store Review Appeal Tests
+# ---------------------------------------------------------------------------
+
+class TestStoreReviewAppeal:
+    """Tests for store review appeal (appeal_store_review)."""
+
+    def test_appeal_store_review_success(self):
+        """Successful store review appeal."""
+        session = _create_session()
+        service = ReviewService(session)
+        repo = StoreReviewRepository(session)
+
+        owner_id = _uid()
+        review = StoreReview(
+            store_review_id=_uid(),
+            store_id=_uid(),
+            user_id=owner_id,
+            order_id=_uid(),
+            order_subitem_id=_uid(),
+            rating=1,
+            title="Bad",
+            content="Bad",
+            status=ReviewStatus.HIDDEN,
+        )
+        repo.add(review)
+        session.commit()
+
+        request = StoreReviewAppealCreateRequest(
+            store_review_id=str(review.store_review_id),
+            appellant_id=owner_id,
+            justification="This review is unfair!",
+        )
+        current_user = _make_current_user(owner_id)
+
+        result = service.appeal_store_review(request, current_user)
+
+        assert result.status == AppealStatus.PENDING
+        assert result.justification == "This review is unfair!"
+
+        session.close()
+
+    def test_duplicate_store_review_appeal_rejected(self):
+        """Duplicate store review appeal rejected."""
+        session = _create_session()
+        service = ReviewService(session)
+        repo = StoreReviewRepository(session)
+        appeal_repo = StoreReviewAppealRepository(session)
+
+        owner_id = _uid()
+        review = StoreReview(
+            store_review_id=_uid(),
+            store_id=_uid(),
+            user_id=owner_id,
+            order_id=_uid(),
+            order_subitem_id=_uid(),
+            rating=1,
+            title="Bad",
+            content="Bad",
+            status=ReviewStatus.HIDDEN,
+        )
+        repo.add(review)
+
+        appeal = StoreReviewAppeal(
+            appeal_id=_uid(),
+            store_review_id=str(review.store_review_id),
+            appellant_id=owner_id,
+            justification="Unfair!",
+            status=AppealStatus.PENDING,
+        )
+        appeal_repo.add(appeal)
+        session.commit()
+
+        request = StoreReviewAppealCreateRequest(
+            store_review_id=str(review.store_review_id),
+            appellant_id=owner_id,
+            justification="Also unfair!",
+        )
+        current_user = _make_current_user(owner_id)
+
+        with pytest.raises(DuplicateAppealError):
+            service.appeal_store_review(request, current_user)
+
+        session.close()
+
+
+# ---------------------------------------------------------------------------
+# Product Review Response Update Tests
+# ---------------------------------------------------------------------------
+
+class TestProductReviewResponseUpdate:
+    """Tests for product review response update."""
+
+    def test_update_product_review_response_success(self):
+        """Successful product review response update by owner."""
+        session = _create_session()
+        service = ReviewService(session)
+        repo = ProductReviewResponseRepository(session)
+
+        seller_id = _uid()
+        response = ProductReviewResponse(
+            response_id=_uid(),
+            product_review_id=_uid(),
+            seller_id=seller_id,
+            content="Original",
+            status=ReviewStatus.PUBLISHED,
+        )
+        repo.add(response)
+        session.commit()
+
+        request = ProductReviewResponseUpdateRequest(content="Updated")
+        current_user = _make_current_user(seller_id)
+
+        result = service.update_product_review_response(
+            str(response.response_id), request, current_user
+        )
+
+        assert result.content == "Updated"
+
+        session.close()
+
+    def test_update_product_review_response_not_owner(self):
+        """Non-owner cannot update product review response."""
+        session = _create_session()
+        service = ReviewService(session)
+        repo = ProductReviewResponseRepository(session)
+
+        seller_id = _uid()
+        response = ProductReviewResponse(
+            response_id=_uid(),
+            product_review_id=_uid(),
+            seller_id=seller_id,
+            content="Original",
+            status=ReviewStatus.PUBLISHED,
+        )
+        repo.add(response)
+        session.commit()
+
+        request = ProductReviewResponseUpdateRequest(content="Updated")
+        other_user = _make_current_user(_uid())
+
+        with pytest.raises(ResponseOwnershipError):
+            service.update_product_review_response(
+                str(response.response_id), request, other_user
+            )
+
+        session.close()
+
+    def test_update_product_review_response_deleted(self):
+        """Cannot update deleted product review response."""
+        session = _create_session()
+        service = ReviewService(session)
+        repo = ProductReviewResponseRepository(session)
+
+        seller_id = _uid()
+        response = ProductReviewResponse(
+            response_id=_uid(),
+            product_review_id=_uid(),
+            seller_id=seller_id,
+            content="Original",
+            status=ReviewStatus.DELETED,
+            deleted_at=datetime.now(timezone.utc),
+        )
+        repo.add(response)
+        session.commit()
+
+        request = ProductReviewResponseUpdateRequest(content="Updated")
+        current_user = _make_current_user(seller_id)
+
+        with pytest.raises(ResponseNotEditableError):
+            service.update_product_review_response(
+                str(response.response_id), request, current_user
+            )
+
+        session.close()
+
+
+# ---------------------------------------------------------------------------
+# Product Review Response Deletion Tests
+# ---------------------------------------------------------------------------
+
+class TestProductReviewResponseDeletion:
+    """Tests for product review response deletion."""
+
+    def test_delete_product_review_response_success(self):
+        """Successful product review response deletion by owner."""
+        session = _create_session()
+        service = ReviewService(session)
+        repo = ProductReviewResponseRepository(session)
+
+        seller_id = _uid()
+        response = ProductReviewResponse(
+            response_id=_uid(),
+            product_review_id=_uid(),
+            seller_id=seller_id,
+            content="Original",
+            status=ReviewStatus.PUBLISHED,
+        )
+        repo.add(response)
+        session.commit()
+
+        current_user = _make_current_user(seller_id)
+
+        result = service.delete_product_review_response(
+            str(response.response_id), current_user
+        )
+
+        assert result.status == ReviewStatus.DELETED
+
+        session.close()
+
+    def test_delete_product_review_response_not_owner(self):
+        """Non-owner cannot delete product review response."""
+        session = _create_session()
+        service = ReviewService(session)
+        repo = ProductReviewResponseRepository(session)
+
+        seller_id = _uid()
+        response = ProductReviewResponse(
+            response_id=_uid(),
+            product_review_id=_uid(),
+            seller_id=seller_id,
+            content="Original",
+            status=ReviewStatus.PUBLISHED,
+        )
+        repo.add(response)
+        session.commit()
+
+        other_user = _make_current_user(_uid())
+
+        with pytest.raises(ResponseOwnershipError):
+            service.delete_product_review_response(
+                str(response.response_id), other_user
+            )
+
+        session.close()
+
+
+# ---------------------------------------------------------------------------
+# Product Review Response Moderation Tests
+# ---------------------------------------------------------------------------
+
+class TestProductReviewResponseModeration:
+    """Tests for product review response moderation."""
+
+    def test_moderate_hide_product_review_response(self):
+        """Moderator can hide product review response."""
+        session = _create_session()
+        service = ReviewService(session)
+        repo = ProductReviewResponseRepository(session)
+
+        response = ProductReviewResponse(
+            response_id=_uid(),
+            product_review_id=_uid(),
+            seller_id=_uid(),
+            content="Bad",
+            status=ReviewStatus.PUBLISHED,
+        )
+        repo.add(response)
+        session.commit()
+
+        moderator = _make_current_user(is_moderator=True)
+        request = ResponseModerationRequest(status=ReviewStatus.HIDDEN)
+
+        result = service.moderate_product_review_response(
+            str(response.response_id), request, moderator
+        )
+
+        assert result.status == ReviewStatus.HIDDEN
+
+        session.close()
+
+    def test_moderate_restore_product_review_response_requires_reason(self):
+        """Restoring hidden response requires reason."""
+        session = _create_session()
+        service = ReviewService(session)
+        repo = ProductReviewResponseRepository(session)
+
+        response = ProductReviewResponse(
+            response_id=_uid(),
+            product_review_id=_uid(),
+            seller_id=_uid(),
+            content="Bad",
+            status=ReviewStatus.HIDDEN,
+        )
+        repo.add(response)
+        session.commit()
+
+        moderator = _make_current_user(is_moderator=True)
+        request = ResponseModerationRequest(
+            status=ReviewStatus.PUBLISHED, reason=None
+        )
+
+        with pytest.raises(ModerationError):
+            service.moderate_product_review_response(
+                str(response.response_id), request, moderator
+            )
+
+        session.close()
+
+    def test_moderate_product_review_response_not_moderator(self):
+        """Non-moderator cannot moderate product review response."""
+        session = _create_session()
+        service = ReviewService(session)
+
+        user = _make_current_user()
+        request = ResponseModerationRequest(status=ReviewStatus.HIDDEN)
+
+        with pytest.raises(UnauthorizedModerationError):
+            service.moderate_product_review_response(
+                _uid(), request, user
+            )
+
+        session.close()
+
+
+# ---------------------------------------------------------------------------
+# Product Review Response Report Tests
+# ---------------------------------------------------------------------------
+
+class TestProductReviewResponseReport:
+    """Tests for product review response reporting."""
+
+    def test_report_product_review_response_success(self):
+        """Successful product review response report."""
+        session = _create_session()
+        service = ReviewService(session)
+        repo = ProductReviewResponseRepository(session)
+
+        seller_id = _uid()
+        response = ProductReviewResponse(
+            response_id=_uid(),
+            product_review_id=_uid(),
+            seller_id=seller_id,
+            content="Bad",
+            status=ReviewStatus.PUBLISHED,
+        )
+        repo.add(response)
+        session.commit()
+
+        reporter_id = _uid()
+        request = ProductReviewResponseReportCreateRequest(
+            product_review_response_id=str(response.response_id),
+            reporter_id=reporter_id,
+            reason=ReportReason.SPAM_ADVERTISING,
+            details="Spam response",
+        )
+        current_user = _make_current_user(reporter_id)
+
+        result = service.report_product_review_response(request, current_user)
+
+        assert result.status == ReportStatus.PENDING
+
+        session.close()
+
+    def test_report_self_product_review_response_rejected(self):
+        """Cannot report own product review response."""
+        session = _create_session()
+        service = ReviewService(session)
+        repo = ProductReviewResponseRepository(session)
+
+        seller_id = _uid()
+        response = ProductReviewResponse(
+            response_id=_uid(),
+            product_review_id=_uid(),
+            seller_id=seller_id,
+            content="Bad",
+            status=ReviewStatus.PUBLISHED,
+        )
+        repo.add(response)
+        session.commit()
+
+        request = ProductReviewResponseReportCreateRequest(
+            product_review_response_id=str(response.response_id),
+            reporter_id=seller_id,
+            reason=ReportReason.SPAM_ADVERTISING,
+        )
+        current_user = _make_current_user(seller_id)
+
+        with pytest.raises(SelfReportError):
+            service.report_product_review_response(request, current_user)
+
+        session.close()
+
+
+# ---------------------------------------------------------------------------
+# Product Review Response Report Resolution Tests
+# ---------------------------------------------------------------------------
+
+class TestProductReviewResponseReportResolution:
+    """Tests for product review response report resolution."""
+
+    def test_resolve_product_review_response_report(self):
+        """Moderator can resolve product review response report."""
+        session = _create_session()
+        service = ReviewService(session)
+        report_repo = ProductReviewResponseReportRepository(session)
+
+        report = ProductReviewResponseReport(
+            report_id=_uid(),
+            product_review_response_id=_uid(),
+            reporter_id=_uid(),
+            reason=ReportReason.SPAM_ADVERTISING.value,
+            status=ReportStatus.PENDING,
+        )
+        report_repo.add(report)
+        session.commit()
+
+        moderator = _make_current_user(is_moderator=True)
+        request = ProductReviewResponseReportUpdateRequest(
+            status=ReportStatus.RESOLVED,
+            details="Verified",
+        )
+
+        result = service.resolve_product_review_response_report(
+            str(report.report_id), request, moderator
+        )
+
+        assert result.status == ReportStatus.RESOLVED
+        assert result.details == "Verified"
+
+        session.close()
+
+    def test_resolve_product_review_response_report_not_moderator(self):
+        """Non-moderator cannot resolve product review response report."""
+        session = _create_session()
+        service = ReviewService(session)
+
+        user = _make_current_user()
+        request = ProductReviewResponseReportUpdateRequest(
+            status=ReportStatus.RESOLVED,
+        )
+
+        with pytest.raises(UnauthorizedModerationError):
+            service.resolve_product_review_response_report(
+                _uid(), request, user
+            )
+
+        session.close()
+
+
+# ---------------------------------------------------------------------------
+# Store Review Response Update Tests
+# ---------------------------------------------------------------------------
+
+class TestStoreReviewResponseUpdate:
+    """Tests for store review response update."""
+
+    def test_update_store_review_response_success(self):
+        """Successful store review response update by owner."""
+        session = _create_session()
+        service = ReviewService(session)
+        repo = StoreReviewResponseRepository(session)
+
+        seller_id = _uid()
+        response = StoreReviewResponse(
+            response_id=_uid(),
+            store_review_id=_uid(),
+            seller_id=seller_id,
+            content="Original",
+            status=ReviewStatus.PUBLISHED,
+        )
+        repo.add(response)
+        session.commit()
+
+        request = StoreReviewResponseUpdateRequest(content="Updated")
+        current_user = _make_current_user(seller_id)
+
+        result = service.update_store_review_response(
+            str(response.response_id), request, current_user
+        )
+
+        assert result.content == "Updated"
+
+        session.close()
+
+    def test_update_store_review_response_not_owner(self):
+        """Non-owner cannot update store review response."""
+        session = _create_session()
+        service = ReviewService(session)
+        repo = StoreReviewResponseRepository(session)
+
+        seller_id = _uid()
+        response = StoreReviewResponse(
+            response_id=_uid(),
+            store_review_id=_uid(),
+            seller_id=seller_id,
+            content="Original",
+            status=ReviewStatus.PUBLISHED,
+        )
+        repo.add(response)
+        session.commit()
+
+        request = StoreReviewResponseUpdateRequest(content="Updated")
+        other_user = _make_current_user(_uid())
+
+        with pytest.raises(ResponseOwnershipError):
+            service.update_store_review_response(
+                str(response.response_id), request, other_user
+            )
+
+        session.close()
+
+    def test_update_store_review_response_deleted(self):
+        """Cannot update deleted store review response."""
+        session = _create_session()
+        service = ReviewService(session)
+        repo = StoreReviewResponseRepository(session)
+
+        seller_id = _uid()
+        response = StoreReviewResponse(
+            response_id=_uid(),
+            store_review_id=_uid(),
+            seller_id=seller_id,
+            content="Original",
+            status=ReviewStatus.DELETED,
+            deleted_at=datetime.now(timezone.utc),
+        )
+        repo.add(response)
+        session.commit()
+
+        request = StoreReviewResponseUpdateRequest(content="Updated")
+        current_user = _make_current_user(seller_id)
+
+        with pytest.raises(ResponseNotEditableError):
+            service.update_store_review_response(
+                str(response.response_id), request, current_user
+            )
+
+        session.close()
+
+
+# ---------------------------------------------------------------------------
+# Store Review Response Deletion Tests
+# ---------------------------------------------------------------------------
+
+class TestStoreReviewResponseDeletion:
+    """Tests for store review response deletion."""
+
+    def test_delete_store_review_response_success(self):
+        """Successful store review response deletion by owner."""
+        session = _create_session()
+        service = ReviewService(session)
+        repo = StoreReviewResponseRepository(session)
+
+        seller_id = _uid()
+        response = StoreReviewResponse(
+            response_id=_uid(),
+            store_review_id=_uid(),
+            seller_id=seller_id,
+            content="Original",
+            status=ReviewStatus.PUBLISHED,
+        )
+        repo.add(response)
+        session.commit()
+
+        current_user = _make_current_user(seller_id)
+
+        result = service.delete_store_review_response(
+            str(response.response_id), current_user
+        )
+
+        assert result.status == ReviewStatus.DELETED
+
+        session.close()
+
+    def test_delete_store_review_response_not_owner(self):
+        """Non-owner cannot delete store review response."""
+        session = _create_session()
+        service = ReviewService(session)
+        repo = StoreReviewResponseRepository(session)
+
+        seller_id = _uid()
+        response = StoreReviewResponse(
+            response_id=_uid(),
+            store_review_id=_uid(),
+            seller_id=seller_id,
+            content="Original",
+            status=ReviewStatus.PUBLISHED,
+        )
+        repo.add(response)
+        session.commit()
+
+        other_user = _make_current_user(_uid())
+
+        with pytest.raises(ResponseOwnershipError):
+            service.delete_store_review_response(
+                str(response.response_id), other_user
+            )
+
+        session.close()
+
+
+# ---------------------------------------------------------------------------
+# Store Review Response Moderation Tests
+# ---------------------------------------------------------------------------
+
+class TestStoreReviewResponseModeration:
+    """Tests for store review response moderation."""
+
+    def test_moderate_hide_store_review_response(self):
+        """Moderator can hide store review response."""
+        session = _create_session()
+        service = ReviewService(session)
+        repo = StoreReviewResponseRepository(session)
+
+        response = StoreReviewResponse(
+            response_id=_uid(),
+            store_review_id=_uid(),
+            seller_id=_uid(),
+            content="Bad",
+            status=ReviewStatus.PUBLISHED,
+        )
+        repo.add(response)
+        session.commit()
+
+        moderator = _make_current_user(is_moderator=True)
+        request = ResponseModerationRequest(status=ReviewStatus.HIDDEN)
+
+        result = service.moderate_store_review_response(
+            str(response.response_id), request, moderator
+        )
+
+        assert result.status == ReviewStatus.HIDDEN
+
+        session.close()
+
+    def test_moderate_restore_store_review_response_requires_reason(self):
+        """Restoring hidden store review response requires reason."""
+        session = _create_session()
+        service = ReviewService(session)
+        repo = StoreReviewResponseRepository(session)
+
+        response = StoreReviewResponse(
+            response_id=_uid(),
+            store_review_id=_uid(),
+            seller_id=_uid(),
+            content="Bad",
+            status=ReviewStatus.HIDDEN,
+        )
+        repo.add(response)
+        session.commit()
+
+        moderator = _make_current_user(is_moderator=True)
+        request = ResponseModerationRequest(
+            status=ReviewStatus.PUBLISHED, reason=None
+        )
+
+        with pytest.raises(ModerationError):
+            service.moderate_store_review_response(
+                str(response.response_id), request, moderator
+            )
+
+        session.close()
+
+    def test_moderate_store_review_response_not_moderator(self):
+        """Non-moderator cannot moderate store review response."""
+        session = _create_session()
+        service = ReviewService(session)
+
+        user = _make_current_user()
+        request = ResponseModerationRequest(status=ReviewStatus.HIDDEN)
+
+        with pytest.raises(UnauthorizedModerationError):
+            service.moderate_store_review_response(
+                _uid(), request, user
+            )
+
+        session.close()
+
+
+# ---------------------------------------------------------------------------
+# Store Review Response Report Tests
+# ---------------------------------------------------------------------------
+
+class TestStoreReviewResponseReport:
+    """Tests for store review response reporting."""
+
+    def test_report_store_review_response_success(self):
+        """Successful store review response report."""
+        session = _create_session()
+        service = ReviewService(session)
+        repo = StoreReviewResponseRepository(session)
+
+        seller_id = _uid()
+        response = StoreReviewResponse(
+            response_id=_uid(),
+            store_review_id=_uid(),
+            seller_id=seller_id,
+            content="Bad",
+            status=ReviewStatus.PUBLISHED,
+        )
+        repo.add(response)
+        session.commit()
+
+        reporter_id = _uid()
+        request = StoreReviewResponseReportCreateRequest(
+            store_review_response_id=str(response.response_id),
+            reporter_id=reporter_id,
+            reason=ReportReason.SPAM_ADVERTISING,
+            details="Spam response",
+        )
+        current_user = _make_current_user(reporter_id)
+
+        result = service.report_store_review_response(request, current_user)
+
+        assert result.status == ReportStatus.PENDING
+
+        session.close()
+
+    def test_report_self_store_review_response_rejected(self):
+        """Cannot report own store review response."""
+        session = _create_session()
+        service = ReviewService(session)
+        repo = StoreReviewResponseRepository(session)
+
+        seller_id = _uid()
+        response = StoreReviewResponse(
+            response_id=_uid(),
+            store_review_id=_uid(),
+            seller_id=seller_id,
+            content="Bad",
+            status=ReviewStatus.PUBLISHED,
+        )
+        repo.add(response)
+        session.commit()
+
+        request = StoreReviewResponseReportCreateRequest(
+            store_review_response_id=str(response.response_id),
+            reporter_id=seller_id,
+            reason=ReportReason.SPAM_ADVERTISING,
+        )
+        current_user = _make_current_user(seller_id)
+
+        with pytest.raises(SelfReportError):
+            service.report_store_review_response(request, current_user)
+
+        session.close()
+
+
+# ---------------------------------------------------------------------------
+# Store Review Response Report Resolution Tests
+# ---------------------------------------------------------------------------
+
+class TestStoreReviewResponseReportResolution:
+    """Tests for store review response report resolution."""
+
+    def test_resolve_store_review_response_report(self):
+        """Moderator can resolve store review response report."""
+        session = _create_session()
+        service = ReviewService(session)
+        report_repo = StoreReviewResponseReportRepository(session)
+
+        report = StoreReviewResponseReport(
+            report_id=_uid(),
+            store_review_response_id=_uid(),
+            reporter_id=_uid(),
+            reason=ReportReason.SPAM_ADVERTISING.value,
+            status=ReportStatus.PENDING,
+        )
+        report_repo.add(report)
+        session.commit()
+
+        moderator = _make_current_user(is_moderator=True)
+        request = StoreReviewResponseReportUpdateRequest(
+            status=ReportStatus.RESOLVED,
+            details="Verified",
+        )
+
+        result = service.resolve_store_review_response_report(
+            str(report.report_id), request, moderator
+        )
+
+        assert result.status == ReportStatus.RESOLVED
+        assert result.details == "Verified"
+
+        session.close()
+
+    def test_resolve_store_review_response_report_not_moderator(self):
+        """Non-moderator cannot resolve store review response report."""
+        session = _create_session()
+        service = ReviewService(session)
+
+        user = _make_current_user()
+        request = StoreReviewResponseReportUpdateRequest(
+            status=ReportStatus.RESOLVED,
+        )
+
+        with pytest.raises(UnauthorizedModerationError):
+            service.resolve_store_review_response_report(
+                _uid(), request, user
+            )
+
+        session.close()
+
+
+# ---------------------------------------------------------------------------
+# Product Review Response Appeal Decision Tests (resolved/dismissed)
+# ---------------------------------------------------------------------------
+
+class TestProductReviewResponseAppealDecisionOutcome:
+    """Tests for product review response appeal decision outcomes."""
+
+    def test_decide_product_review_response_appeal_resolved_publishes_response(
+        self
+    ):
+        """Resolving product review response appeal publishes hidden response."""
+        session = _create_session()
+        service = ReviewService(session)
+        appeal_repo = ProductReviewResponseAppealRepository(session)
+        response_repo = ProductReviewResponseRepository(session)
+
+        response = ProductReviewResponse(
+            response_id=_uid(),
+            product_review_id=_uid(),
+            seller_id=_uid(),
+            content="Bad",
+            status=ReviewStatus.HIDDEN,
+        )
+        response_repo.add(response)
+
+        appeal = ProductReviewResponseAppeal(
+            appeal_id=_uid(),
+            product_review_response_id=str(response.response_id),
+            appellant_id=_uid(),
+            justification="Unfair!",
+            status=AppealStatus.PENDING,
+            reviewed_by=_uid(),
+        )
+        appeal_repo.add(appeal)
+        session.commit()
+
+        request = ProductReviewResponseAppealUpdateRequest(
+            status=AppealStatus.RESOLVED,
+        )
+        deciding_admin = _make_current_user(is_admin=True)
+
+        result = service.decide_product_review_response_appeal(
+            str(appeal.appeal_id), request, deciding_admin
+        )
+
+        assert result.status == AppealStatus.RESOLVED
+
+        updated_response = response_repo.get_by_id(str(response.response_id))
+        assert updated_response.status == ReviewStatus.PUBLISHED
+
+        session.close()
+
+
+# ---------------------------------------------------------------------------
+# Store Review Response Appeal Decision Tests (resolved/dismissed)
+# ---------------------------------------------------------------------------
+
+class TestStoreReviewResponseAppealDecisionOutcome:
+    """Tests for store review response appeal decision outcomes."""
+
+    def test_decide_store_review_response_appeal_resolved_publishes_response(
+        self
+    ):
+        """Resolving store review response appeal publishes hidden response."""
+        session = _create_session()
+        service = ReviewService(session)
+        appeal_repo = StoreReviewResponseAppealRepository(session)
+        response_repo = StoreReviewResponseRepository(session)
+
+        response = StoreReviewResponse(
+            response_id=_uid(),
+            store_review_id=_uid(),
+            seller_id=_uid(),
+            content="Bad",
+            status=ReviewStatus.HIDDEN,
+        )
+        response_repo.add(response)
+
+        appeal = StoreReviewResponseAppeal(
+            appeal_id=_uid(),
+            store_review_response_id=str(response.response_id),
+            appellant_id=_uid(),
+            justification="Unfair!",
+            status=AppealStatus.PENDING,
+            reviewed_by=_uid(),
+        )
+        appeal_repo.add(appeal)
+        session.commit()
+
+        request = StoreReviewResponseAppealUpdateRequest(
+            status=AppealStatus.RESOLVED,
+        )
+        deciding_admin = _make_current_user(is_admin=True)
+
+        result = service.decide_store_review_response_appeal(
+            str(appeal.appeal_id), request, deciding_admin
+        )
+
+        assert result.status == AppealStatus.RESOLVED
+
+        updated_response = response_repo.get_by_id(str(response.response_id))
+        assert updated_response.status == ReviewStatus.PUBLISHED
+
+        session.close()
+
+
+# ---------------------------------------------------------------------------
+# Public Store Review Listing Tests
+# ---------------------------------------------------------------------------
+
+class TestPublicStoreReviewListing:
+    """Tests for get_public_store_reviews listing behavior."""
+
+    def test_get_public_store_reviews_excludes_hidden(self):
+        """Hidden store reviews excluded from public listing."""
+        session = _create_session()
+        service = ReviewService(session)
+        repo = StoreReviewRepository(session)
+
+        store_id = _uid()
+        user_id = _uid()
+
+        for i in range(2):
+            review = StoreReview(
+                store_review_id=_uid(),
+                store_id=store_id,
+                user_id=user_id,
+                order_id=_uid(),
+                order_subitem_id=_uid(),
+                rating=5,
+                title=f"Published {i}",
+                content=f"Content {i}",
+                status=ReviewStatus.PUBLISHED,
+            )
+            repo.add(review)
+        hidden = StoreReview(
+            store_review_id=_uid(),
+            store_id=store_id,
+            user_id=user_id,
+            order_id=_uid(),
+            order_subitem_id=_uid(),
+            rating=1,
+            title="Hidden",
+            content="Hidden",
+            status=ReviewStatus.HIDDEN,
+        )
+        repo.add(hidden)
+        session.commit()
+
+        result = service.get_public_store_reviews(store_id, skip=0, limit=10)
+
+        assert result.total == 2
+        assert result.total_reviews == 2
+        assert len(result.items) == 2
+        assert all(r.status == ReviewStatus.PUBLISHED for r in result.items)
+
+        session.close()
+
+    def test_get_public_store_reviews_excludes_deleted(self):
+        """Deleted store reviews excluded from public listing."""
+        session = _create_session()
+        service = ReviewService(session)
+        repo = StoreReviewRepository(session)
+
+        store_id = _uid()
+        user_id = _uid()
+
+        published = StoreReview(
+            store_review_id=_uid(),
+            store_id=store_id,
+            user_id=user_id,
+            order_id=_uid(),
+            order_subitem_id=_uid(),
+            rating=5,
+            title="Published",
+            content="Published",
+            status=ReviewStatus.PUBLISHED,
+        )
+        deleted = StoreReview(
+            store_review_id=_uid(),
+            store_id=store_id,
+            user_id=user_id,
+            order_id=_uid(),
+            order_subitem_id=_uid(),
+            rating=1,
+            title="Deleted",
+            content="Deleted",
+            status=ReviewStatus.DELETED,
+            deleted_at=datetime.now(timezone.utc),
+        )
+        repo.add(published)
+        repo.add(deleted)
+        session.commit()
+
+        result = service.get_public_store_reviews(store_id, skip=0, limit=10)
+
+        assert result.total == 1
+        assert len(result.items) == 1
+        assert result.items[0].status == ReviewStatus.PUBLISHED
+
+        session.close()
+
+    def test_get_public_store_reviews_empty(self):
+        """Empty store returns empty listing."""
+        session = _create_session()
+        service = ReviewService(session)
+
+        result = service.get_public_store_reviews(_uid(), skip=0, limit=10)
+
+        assert result.total == 0
+        assert result.total_pages == 0
+        assert len(result.items) == 0
 
         session.close()

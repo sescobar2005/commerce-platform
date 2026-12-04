@@ -75,6 +75,52 @@ class ProductReviewRepository:
             .all()
         )
 
+    def get_published_by_product_id(
+        self, product_id: str, skip: int = 0, limit: int = 20
+    ) -> List[ProductReview]:
+        """Retrieve published product reviews for a product, with pagination.
+
+        Only reviews with status == 'published' are returned.
+
+        Args:
+            product_id: The product identifier.
+            skip: Number of records to skip (for pagination).
+            limit: Maximum number of records to return.
+
+        Returns:
+            A list of published ProductReview objects for the product,
+            ordered by created_at descending (newest first).
+        """
+        return (
+            self.db.query(ProductReview)
+            .filter(
+                ProductReview.product_id == product_id,
+                ProductReview.status == "published",
+            )
+            .order_by(ProductReview.created_at.desc(), ProductReview.review_id.desc())
+            .offset(skip)
+            .limit(limit)
+            .all()
+        )
+
+    def count_published_by_product_id(self, product_id: str) -> int:
+        """Count published product reviews for a product.
+
+        Args:
+            product_id: The product identifier.
+
+        Returns:
+            The number of published ProductReview objects for the product.
+        """
+        return (
+            self.db.query(ProductReview)
+            .filter(
+                ProductReview.product_id == product_id,
+                ProductReview.status == "published",
+            )
+            .count()
+        )
+
     def get_by_user_id(
         self, user_id: str, skip: int = 0, limit: int = 20
     ) -> List[ProductReview]:
@@ -186,6 +232,55 @@ class StoreReviewRepository:
             .offset(skip)
             .limit(limit)
             .all()
+        )
+
+    def get_published_by_store_id(
+        self, store_id: str, skip: int = 0, limit: int = 20
+    ) -> List[StoreReview]:
+        """Retrieve published store reviews for a store, with pagination.
+
+        Only reviews with status == 'published' are returned.
+
+        Args:
+            store_id: The store identifier.
+            skip: Number of records to skip (for pagination).
+            limit: Maximum number of records to return.
+
+        Returns:
+            A list of published StoreReview objects for the store,
+            ordered by created_at descending (newest first).
+        """
+        return (
+            self.db.query(StoreReview)
+            .filter(
+                StoreReview.store_id == store_id,
+                StoreReview.status == "published",
+            )
+            .order_by(
+                StoreReview.created_at.desc(),
+                StoreReview.store_review_id.desc(),
+            )
+            .offset(skip)
+            .limit(limit)
+            .all()
+        )
+
+    def count_published_by_store_id(self, store_id: str) -> int:
+        """Count published store reviews for a store.
+
+        Args:
+            store_id: The store identifier.
+
+        Returns:
+            The number of published StoreReview objects for the store.
+        """
+        return (
+            self.db.query(StoreReview)
+            .filter(
+                StoreReview.store_id == store_id,
+                StoreReview.status == "published",
+            )
+            .count()
         )
 
     def get_by_user_id(

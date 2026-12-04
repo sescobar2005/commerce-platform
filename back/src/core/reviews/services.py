@@ -56,6 +56,7 @@ from src.core.reviews.exceptions import (
     ReviewIneligibleError,
     ReviewNotEditableError,
     ReviewNotFoundError,
+    ReportNotFoundError,
     ReviewOwnershipError,
     ResponseNotEditableError,
     ResponseNotFoundError,
@@ -580,6 +581,11 @@ class ReviewService:
         if appeal is None:
             raise AppealNotFoundError(appeal_id)
 
+        if appeal.status in (AppealStatus.RESOLVED, AppealStatus.DISMISSED):
+            raise AppealDecisionError(
+                f"Appeal {appeal_id} has already been decided"
+            )
+
         if str(appeal.reviewed_by) == current_user.user_id:
             raise AppealDecisionError(
                 "Appeal must be decided by a different moderator "
@@ -864,6 +870,11 @@ class ReviewService:
         appeal = self.store_review_appeal_repo.get_by_id(appeal_id)
         if appeal is None:
             raise AppealNotFoundError(appeal_id)
+
+        if appeal.status in (AppealStatus.RESOLVED, AppealStatus.DISMISSED):
+            raise AppealDecisionError(
+                f"Appeal {appeal_id} has already been decided"
+            )
 
         if str(appeal.reviewed_by) == current_user.user_id:
             raise AppealDecisionError(
@@ -1154,6 +1165,11 @@ class ReviewService:
         if appeal is None:
             raise AppealNotFoundError(appeal_id)
 
+        if appeal.status in (AppealStatus.RESOLVED, AppealStatus.DISMISSED):
+            raise AppealDecisionError(
+                f"Appeal {appeal_id} has already been decided"
+            )
+
         if str(appeal.reviewed_by) == current_user.user_id:
             raise AppealDecisionError(
                 "Appeal must be decided by a different moderator "
@@ -1433,6 +1449,11 @@ class ReviewService:
         if appeal is None:
             raise AppealNotFoundError(appeal_id)
 
+        if appeal.status in (AppealStatus.RESOLVED, AppealStatus.DISMISSED):
+            raise AppealDecisionError(
+                f"Appeal {appeal_id} has already been decided"
+            )
+
         if str(appeal.reviewed_by) == current_user.user_id:
             raise AppealDecisionError(
                 "Appeal must be decided by a different moderator "
@@ -1472,25 +1493,17 @@ class ReviewService:
         Public visibility: status == 'published' only.
         Rating aggregates exclude hidden and deleted reviews.
         """
-        reviews = self.product_review_repo.get_by_product_id(
+        reviews = self.product_review_repo.get_published_by_product_id(
             product_id, skip=skip, limit=limit
         )
-        published_reviews = [
-            r for r in reviews if r.status == ReviewStatus.PUBLISHED
-        ]
 
         items = [
-            ProductReviewResponseSchema.model_validate(r) for r in published_reviews
+            ProductReviewResponseSchema.model_validate(r) for r in reviews
         ]
 
-        total = self._count_product_reviews(product_id)
-        total_reviews = len(
-            [
-                r
-                for r in self.product_review_repo.get_by_product_id(product_id)
-                if r.status == ReviewStatus.PUBLISHED
-            ]
-        )
+        total = self.product_review_repo.count_published_by_product_id(product_id)
+        total_reviews = total
+
         average_rating = (
             sum(r.rating for r in self.product_review_repo.get_by_product_id(product_id)
                 if r.status == ReviewStatus.PUBLISHED)
@@ -1519,25 +1532,17 @@ class ReviewService:
         limit: int = 20,
     ) -> StoreReviewListResponse:
         """Get publicly visible store reviews with aggregate rating."""
-        reviews = self.store_review_repo.get_by_store_id(
+        reviews = self.store_review_repo.get_published_by_store_id(
             store_id, skip=skip, limit=limit
         )
-        published_reviews = [
-            r for r in reviews if r.status == ReviewStatus.PUBLISHED
-        ]
 
         items = [
-            StoreReviewResponseSchema.model_validate(r) for r in published_reviews
+            StoreReviewResponseSchema.model_validate(r) for r in reviews
         ]
 
-        total = self._count_store_reviews(store_id)
-        total_reviews = len(
-            [
-                r
-                for r in self.store_review_repo.get_by_store_id(store_id)
-                if r.status == ReviewStatus.PUBLISHED
-            ]
-        )
+        total = self.store_review_repo.count_published_by_store_id(store_id)
+        total_reviews = total
+
         average_rating = (
             sum(r.rating for r in self.store_review_repo.get_by_store_id(store_id)
                 if r.status == ReviewStatus.PUBLISHED)
@@ -1578,8 +1583,49 @@ class ReviewService:
             return False
         if response.status != ReviewStatus.PUBLISHED:
             return False
-        # No pending appeal check - appeal would need to be checked separately
+
+        # Check for pending appeal on this response
+        if isinstance(response, ProductReviewResponse):
+            appeal = self.product_review_response_appeal_repo.get_by_product_review_response_id(
+                str(response.response_id)
+            )
+        elif isinstance(response, StoreReviewResponse):
+            appeal = self.store_review_response_appeal_repo.get_by_store_review_response_id(
+                str(response.response_id)
+            )
+        else:
+            appeal = None
+
+        if appeal is not None and appeal.status == AppealStatus.PENDING:
+            return False
+
         return True
+
+    def get_product_review_by_id(self, review_id: str) -> ProductReview:
+        """Retrieve a product review by ID with public visibility check.
+
+        Hidden and deleted reviews are not publicly visible and raise
+        ReviewNotFoundError to avoid information disclosure.
+        """
+        review = self.product_review_repo.get_by_id(review_id)
+        if review is None:
+            raise ReviewNotFoundError(review_id)
+        if not self.is_review_publicly_visible(review):
+            raise ReviewNotFoundError(review_id)
+        return review
+
+    def get_store_review_by_id(self, review_id: str) -> StoreReview:
+        """Retrieve a store review by ID with public visibility check.
+
+        Hidden and deleted reviews are not publicly visible and raise
+        ReviewNotFoundError to avoid information disclosure.
+        """
+        review = self.store_review_repo.get_by_id(review_id)
+        if review is None:
+            raise ReviewNotFoundError(review_id)
+        if not self.is_review_publicly_visible(review):
+            raise ReviewNotFoundError(review_id)
+        return review
 
     # ------------------------------------------------------------------
     # Private Helpers
@@ -1681,18 +1727,6 @@ class ReviewService:
                     user_id, target_id, "subitem seller does not match store owner"
                 )
         else:
-            raise ReviewIneligibleError(
-                user_id, target_id, f"invalid target type: {target_type}"
-            )
-
-    def _count_product_reviews(self, product_id: str) -> int:
-        """Count all product reviews (including hidden/deleted)."""
-        return len(
-            self.product_review_repo.get_by_product_id(product_id)
-        )
-
-    def _count_store_reviews(self, store_id: str) -> int:
-        """Count all store reviews (including hidden/deleted)."""
-        return len(
-            self.store_review_repo.get_by_store_id(store_id)
-        )
+                raise ReviewIneligibleError(
+                    user_id, target_id, f"invalid target type: {target_type}"
+                )

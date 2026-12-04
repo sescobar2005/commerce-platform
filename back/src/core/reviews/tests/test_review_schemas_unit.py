@@ -446,10 +446,9 @@ class TestProductReviewResponseSchemas:
     """Tests for product review response (seller response) schemas."""
 
     def test_create_request_valid(self):
-        """Valid create request for product review response."""
+        """Valid create request for product review response without seller_id."""
         schema = ProductReviewResponseCreateRequest(
             product_review_id=VALID_UUID,
-            seller_id=VALID_UUID,
             content="Thank you for your feedback!",
         )
         assert schema.content == "Thank you for your feedback!"
@@ -459,7 +458,6 @@ class TestProductReviewResponseSchemas:
         with pytest.raises(ValidationError):
             ProductReviewResponseCreateRequest(
                 product_review_id=VALID_UUID,
-                seller_id=VALID_UUID,
                 content="x" * 2001,
             )
 
@@ -493,10 +491,9 @@ class TestStoreReviewResponseSchemas:
     """Tests for store review response (seller response) schemas."""
 
     def test_create_request_valid(self):
-        """Valid create request for store review response."""
+        """Valid create request for store review response without seller_id."""
         schema = StoreReviewResponseCreateRequest(
             store_review_id=VALID_UUID,
-            seller_id=VALID_UUID,
             content="Thank you for your feedback!",
         )
         assert schema.content == "Thank you for your feedback!"

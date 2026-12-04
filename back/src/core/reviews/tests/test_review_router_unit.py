@@ -567,6 +567,39 @@ class TestProductReviewCRUD:
         _clear_user(client)
 
 
+class TestStoreReviewCRUD:
+    """Tests for store review retrieval."""
+
+    def test_get_store_review_published(self, client_and_session):
+        """Published store review is publicly visible."""
+        client, session, _ = client_and_session
+        review = _make_store_review(session, status=ReviewStatus.PUBLISHED)
+        session.commit()
+
+        response = client.get(f"/api/v1/reviews/stores/{review.store_review_id}")
+        assert response.status_code == 200
+        data = response.json()
+        assert data["status"] == "published"
+
+    def test_get_store_review_hidden(self, client_and_session):
+        """Hidden store review returns 404."""
+        client, session, _ = client_and_session
+        review = _make_store_review(session, status=ReviewStatus.HIDDEN)
+        session.commit()
+
+        response = client.get(f"/api/v1/reviews/stores/{review.store_review_id}")
+        assert response.status_code == 404
+
+    def test_get_store_review_deleted(self, client_and_session):
+        """Deleted store review returns 404."""
+        client, session, _ = client_and_session
+        review = _make_store_review(session, status=ReviewStatus.DELETED)
+        session.commit()
+
+        response = client.get(f"/api/v1/reviews/stores/{review.store_review_id}")
+        assert response.status_code == 404
+
+
 # ---------------------------------------------------------------------------
 # Seller response tests
 # ---------------------------------------------------------------------------
@@ -604,7 +637,6 @@ class TestSellerResponse:
             f"/api/v1/reviews/products/{review.review_id}/responses",
             json={"request": {
                 "product_review_id": str(review.review_id),
-                "seller_id": seller_id,
                 "content": "Thank you for your feedback!",
             }},
         )
@@ -950,4 +982,777 @@ class TestInvalidUUID:
         _set_user(client, _make_current_user())
         response = client.delete("/api/v1/reviews/products/responses/not-a-uuid")
         assert response.status_code == 404
+        _clear_user(client)
+
+
+# ---------------------------------------------------------------------------
+# Store Review CRUD Tests
+# ---------------------------------------------------------------------------
+
+class TestStoreReviewCRUD:
+    """Tests for store review update and deletion."""
+
+    def test_update_store_review_author(self, client_and_session):
+        """Author can update their store review."""
+        client, session, _ = client_and_session
+        user_id = _uid()
+        review = _make_store_review(session, user_id=user_id)
+        session.commit()
+
+        _set_user(client, _make_current_user(user_id))
+
+        response = client.patch(
+            f"/api/v1/reviews/stores/{review.store_review_id}",
+            json={"request": {"rating": 3, "title": "Updated", "content": "Updated content"}},
+        )
+        assert response.status_code == 200
+        data = response.json()
+        assert data["rating"] == 3
+        assert data["title"] == "Updated"
+        _clear_user(client)
+
+    def test_update_store_review_not_author(self, client_and_session):
+        """Non-author cannot update a store review."""
+        client, session, _ = client_and_session
+        owner_id = _uid()
+        review = _make_store_review(session, user_id=owner_id)
+        session.commit()
+
+        _set_user(client, _make_current_user(_uid()))
+
+        response = client.patch(
+            f"/api/v1/reviews/stores/{review.store_review_id}",
+            json={"request": {"rating": 3}},
+        )
+        assert response.status_code == 404
+        _clear_user(client)
+
+    def test_delete_store_review_author(self, client_and_session):
+        """Author can delete their store review."""
+        client, session, _ = client_and_session
+        user_id = _uid()
+        review = _make_store_review(session, user_id=user_id)
+        session.commit()
+
+        _set_user(client, _make_current_user(user_id))
+
+        response = client.delete(f"/api/v1/reviews/stores/{review.store_review_id}")
+        assert response.status_code == 200
+        data = response.json()
+        assert data["status"] == "deleted"
+        _clear_user(client)
+
+    def test_delete_store_review_not_author(self, client_and_session):
+        """Non-author cannot delete a store review."""
+        client, session, _ = client_and_session
+        owner_id = _uid()
+        review = _make_store_review(session, user_id=owner_id)
+        session.commit()
+
+        _set_user(client, _make_current_user(_uid()))
+
+        response = client.delete(f"/api/v1/reviews/stores/{review.store_review_id}")
+        assert response.status_code == 404
+        _clear_user(client)
+
+
+# ---------------------------------------------------------------------------
+# Store Review Moderation Tests
+# ---------------------------------------------------------------------------
+
+class TestStoreReviewModeration:
+    """Tests for store review moderation."""
+
+    def test_admin_can_moderate_store_review(self, client_and_session):
+        """Admin can moderate a store review."""
+        client, session, _ = client_and_session
+        review = _make_store_review(session)
+        session.commit()
+
+        _set_user(client, _make_current_user(is_admin=True))
+
+        response = client.patch(
+            f"/api/v1/reviews/stores/{review.store_review_id}/moderate",
+            json={"request": {"status": "hidden", "reason": "Policy violation"}},
+        )
+        assert response.status_code == 200
+        data = response.json()
+        assert data["status"] == "hidden"
+        _clear_user(client)
+
+    def test_moderator_can_moderate_store_review(self, client_and_session):
+        """Moderator can moderate a store review."""
+        client, session, _ = client_and_session
+        review = _make_store_review(session)
+        session.commit()
+
+        _set_user(client, _make_current_user(is_moderator=True))
+
+        response = client.patch(
+            f"/api/v1/reviews/stores/{review.store_review_id}/moderate",
+            json={"request": {"status": "hidden", "reason": "Policy violation"}},
+        )
+        assert response.status_code == 200
+        data = response.json()
+        assert data["status"] == "hidden"
+        _clear_user(client)
+
+    def test_ordinary_user_cannot_moderate_store_review(self, client_and_session):
+        """Ordinary user cannot moderate store reviews."""
+        client, session, _ = client_and_session
+        review = _make_store_review(session)
+        session.commit()
+
+        _set_user(client, _make_current_user())
+
+        response = client.patch(
+            f"/api/v1/reviews/stores/{review.store_review_id}/moderate",
+            json={"request": {"status": "hidden"}},
+        )
+        assert response.status_code == 403
+        _clear_user(client)
+
+
+# ---------------------------------------------------------------------------
+# Store Review Reporting Tests
+# ---------------------------------------------------------------------------
+
+class TestStoreReviewReporting:
+    """Tests for store review reporting."""
+
+    def test_report_store_review(self, client_and_session):
+        """Authenticated user can report a store review."""
+        client, session, _ = client_and_session
+        owner_id = _uid()
+        reporter_id = _uid()
+        review = _make_store_review(session, user_id=owner_id)
+        session.commit()
+
+        _set_user(client, _make_current_user(reporter_id))
+
+        response = client.post(
+            f"/api/v1/reviews/stores/{review.store_review_id}/report",
+            json={"request": {
+                "store_review_id": str(review.store_review_id),
+                "reporter_id": reporter_id,
+                "reason": "spam_advertising",
+                "details": "This is spam",
+            }},
+        )
+        assert response.status_code == 201
+        data = response.json()
+        assert data["reason"] == "spam_advertising"
+        assert data["status"] == "pending"
+        _clear_user(client)
+
+    def test_report_self_store_review(self, client_and_session):
+        """Self-reporting store review returns 400."""
+        client, session, _ = client_and_session
+        user_id = _uid()
+        review = _make_store_review(session, user_id=user_id)
+        session.commit()
+
+        _set_user(client, _make_current_user(user_id))
+
+        response = client.post(
+            f"/api/v1/reviews/stores/{review.store_review_id}/report",
+            json={"request": {
+                "store_review_id": str(review.store_review_id),
+                "reporter_id": user_id,
+                "reason": "spam_advertising",
+            }},
+        )
+        assert response.status_code == 400
+        _clear_user(client)
+
+
+# ---------------------------------------------------------------------------
+# Store Review Appeal Creation Tests
+# ---------------------------------------------------------------------------
+
+class TestStoreReviewAppealCreation:
+    """Tests for store review appeal creation."""
+
+    def test_create_store_review_appeal(self, client_and_session):
+        """Authenticated user can appeal a store review."""
+        client, session, _ = client_and_session
+        user_id = _uid()
+        review = _make_store_review(
+            session, user_id=user_id, status=ReviewStatus.HIDDEN
+        )
+        session.commit()
+
+        _set_user(client, _make_current_user(user_id))
+
+        response = client.post(
+            f"/api/v1/reviews/stores/{review.store_review_id}/appeals",
+            json={"request": {
+                "store_review_id": str(review.store_review_id),
+                "appellant_id": user_id,
+                "justification": "This review is unfair!",
+            }},
+        )
+        assert response.status_code == 201
+        data = response.json()
+        assert data["justification"] == "This review is unfair!"
+        assert data["status"] == "pending"
+        _clear_user(client)
+
+    def test_store_review_appeal_missing_justification(self, client_and_session):
+        """Appeal without justification returns 422."""
+        client, session, _ = client_and_session
+        user_id = _uid()
+        review = _make_store_review(
+            session, user_id=user_id, status=ReviewStatus.HIDDEN
+        )
+        session.commit()
+
+        _set_user(client, _make_current_user(user_id))
+
+        response = client.post(
+            f"/api/v1/reviews/stores/{review.store_review_id}/appeals",
+            json={"request": {
+                "store_review_id": str(review.store_review_id),
+                "appellant_id": user_id,
+                "justification": "",
+            }},
+        )
+        assert response.status_code == 422
+        _clear_user(client)
+
+
+# ---------------------------------------------------------------------------
+# Product Review Response Update Tests
+# ---------------------------------------------------------------------------
+
+class TestProductReviewResponseUpdate:
+    """Tests for product review response update."""
+
+    def test_update_product_review_response_owner(self, client_and_session):
+        """Seller can update their own product review response."""
+        client, session, _ = client_and_session
+        seller_id = _uid()
+        response = _make_product_review_response(session, seller_id=seller_id)
+        session.commit()
+
+        _set_user(client, _make_current_user(seller_id, is_seller=True))
+
+        resp = client.patch(
+            f"/api/v1/reviews/products/responses/{response.response_id}",
+            json={"request": {"content": "Updated response"}},
+        )
+        assert resp.status_code == 200
+        data = resp.json()
+        assert data["content"] == "Updated response"
+        _clear_user(client)
+
+    def test_update_product_review_response_not_owner(self, client_and_session):
+        """Non-owner cannot update product review response."""
+        client, session, _ = client_and_session
+        seller_id = _uid()
+        response = _make_product_review_response(session, seller_id=seller_id)
+        session.commit()
+
+        _set_user(client, _make_current_user(_uid(), is_seller=True))
+
+        resp = client.patch(
+            f"/api/v1/reviews/products/responses/{response.response_id}",
+            json={"request": {"content": "Updated response"}},
+        )
+        assert resp.status_code == 404
+        _clear_user(client)
+
+
+# ---------------------------------------------------------------------------
+# Product Review Response Moderation Tests
+# ---------------------------------------------------------------------------
+
+class TestProductReviewResponseModeration:
+    """Tests for product review response moderation."""
+
+    def test_admin_can_moderate_product_review_response(self, client_and_session):
+        """Admin can moderate a product review response."""
+        client, session, _ = client_and_session
+        response = _make_product_review_response(session)
+        session.commit()
+
+        _set_user(client, _make_current_user(is_admin=True))
+
+        resp = client.patch(
+            f"/api/v1/reviews/products/responses/{response.response_id}/moderate",
+            json={"request": {"status": "hidden", "reason": "Policy violation"}},
+        )
+        assert resp.status_code == 200
+        data = resp.json()
+        assert data["status"] == "hidden"
+        _clear_user(client)
+
+    def test_moderator_can_moderate_product_review_response(self, client_and_session):
+        """Moderator can moderate a product review response."""
+        client, session, _ = client_and_session
+        response = _make_product_review_response(session)
+        session.commit()
+
+        _set_user(client, _make_current_user(is_moderator=True))
+
+        resp = client.patch(
+            f"/api/v1/reviews/products/responses/{response.response_id}/moderate",
+            json={"request": {"status": "hidden", "reason": "Policy violation"}},
+        )
+        assert resp.status_code == 200
+        data = resp.json()
+        assert data["status"] == "hidden"
+        _clear_user(client)
+
+    def test_ordinary_user_cannot_moderate_product_review_response(self, client_and_session):
+        """Ordinary user cannot moderate product review responses."""
+        client, session, _ = client_and_session
+        response = _make_product_review_response(session)
+        session.commit()
+
+        _set_user(client, _make_current_user())
+
+        resp = client.patch(
+            f"/api/v1/reviews/products/responses/{response.response_id}/moderate",
+            json={"request": {"status": "hidden"}},
+        )
+        assert resp.status_code == 403
+        _clear_user(client)
+
+
+# ---------------------------------------------------------------------------
+# Product Review Response Reporting Tests
+# ---------------------------------------------------------------------------
+
+class TestProductReviewResponseReporting:
+    """Tests for product review response reporting."""
+
+    def test_report_product_review_response(self, client_and_session):
+        """Authenticated user can report a product review response."""
+        client, session, _ = client_and_session
+        seller_id = _uid()
+        reporter_id = _uid()
+        response = _make_product_review_response(session, seller_id=seller_id)
+        session.commit()
+
+        _set_user(client, _make_current_user(reporter_id))
+
+        resp = client.post(
+            f"/api/v1/reviews/products/responses/{response.response_id}/report",
+            json={"request": {
+                "product_review_response_id": str(response.response_id),
+                "reporter_id": reporter_id,
+                "reason": "spam_advertising",
+                "details": "This is spam",
+            }},
+        )
+        assert resp.status_code == 201
+        data = resp.json()
+        assert data["reason"] == "spam_advertising"
+        assert data["status"] == "pending"
+        _clear_user(client)
+
+    def test_report_self_product_review_response(self, client_and_session):
+        """Self-reporting product review response returns 400."""
+        client, session, _ = client_and_session
+        seller_id = _uid()
+        response = _make_product_review_response(session, seller_id=seller_id)
+        session.commit()
+
+        _set_user(client, _make_current_user(seller_id))
+
+        resp = client.post(
+            f"/api/v1/reviews/products/responses/{response.response_id}/report",
+            json={"request": {
+                "product_review_response_id": str(response.response_id),
+                "reporter_id": seller_id,
+                "reason": "spam_advertising",
+            }},
+        )
+        assert resp.status_code == 400
+        _clear_user(client)
+
+
+# ---------------------------------------------------------------------------
+# Product Review Response Appeal Creation Tests
+# ---------------------------------------------------------------------------
+
+class TestProductReviewResponseAppealCreation:
+    """Tests for product review response appeal creation."""
+
+    def test_create_product_review_response_appeal(self, client_and_session):
+        """Authenticated user can appeal a product review response."""
+        client, session, _ = client_and_session
+        user_id = _uid()
+        response = _make_product_review_response(
+            session, seller_id=user_id, status=ReviewStatus.HIDDEN
+        )
+        session.commit()
+
+        _set_user(client, _make_current_user(user_id))
+
+        resp = client.post(
+            f"/api/v1/reviews/products/responses/{response.response_id}/appeals",
+            json={"request": {
+                "product_review_response_id": str(response.response_id),
+                "appellant_id": user_id,
+                "justification": "This response is unfair!",
+            }},
+        )
+        assert resp.status_code == 201
+        data = resp.json()
+        assert data["justification"] == "This response is unfair!"
+        assert data["status"] == "pending"
+        _clear_user(client)
+
+    def test_product_review_response_appeal_missing_justification(self, client_and_session):
+        """Appeal without justification returns 422."""
+        client, session, _ = client_and_session
+        user_id = _uid()
+        response = _make_product_review_response(
+            session, seller_id=user_id, status=ReviewStatus.HIDDEN
+        )
+        session.commit()
+
+        _set_user(client, _make_current_user(user_id))
+
+        resp = client.post(
+            f"/api/v1/reviews/products/responses/{response.response_id}/appeals",
+            json={"request": {
+                "product_review_response_id": str(response.response_id),
+                "appellant_id": user_id,
+                "justification": "",
+            }},
+        )
+        assert resp.status_code == 422
+        _clear_user(client)
+
+
+# ---------------------------------------------------------------------------
+# Store Review Response Creation Tests
+# ---------------------------------------------------------------------------
+
+class TestStoreReviewResponseCreation:
+    """Tests for store review response creation."""
+
+    def test_create_store_review_response_success(self, client_and_session):
+        """Seller can respond to a review of their store."""
+        client, session, _ = client_and_session
+        seller_id = _uid()
+        user_id = _uid()
+        store_id = _uid()
+        product_id = _uid()
+
+        order, order_item, subitem = _make_order_chain(
+            session, user_id=user_id, product_id=product_id,
+            seller_id=seller_id, store_id=store_id
+        )
+
+        review = StoreReview(
+            store_review_id=_uid(),
+            store_id=store_id,
+            user_id=user_id,
+            order_id=order.order_id,
+            order_subitem_id=subitem.order_subitem_id,
+            rating=1,
+            title="Bad",
+            content="Terrible",
+        )
+        session.add(review)
+        session.commit()
+
+        _set_user(client, _make_current_user(seller_id, is_seller=True))
+
+        resp = client.post(
+            f"/api/v1/reviews/stores/{review.store_review_id}/responses",
+            json={"request": {
+                "store_review_id": str(review.store_review_id),
+                "content": "Thank you for your feedback!",
+            }},
+        )
+        assert resp.status_code == 201
+        data = resp.json()
+        assert data["content"] == "Thank you for your feedback!"
+        assert data["status"] == "published"
+        _clear_user(client)
+
+    def test_create_store_response_not_seller(self, client_and_session):
+        """Non-seller cannot respond to a store review."""
+        client, session, _ = client_and_session
+        seller_id = _uid()
+        user_id = _uid()
+        store_id = _uid()
+        product_id = _uid()
+
+        order, order_item, subitem = _make_order_chain(
+            session, user_id=user_id, product_id=product_id,
+            seller_id=seller_id, store_id=store_id
+        )
+
+        review = StoreReview(
+            store_review_id=_uid(),
+            store_id=store_id,
+            user_id=user_id,
+            order_id=order.order_id,
+            order_subitem_id=subitem.order_subitem_id,
+            rating=1,
+            title="Bad",
+            content="Terrible",
+        )
+        session.add(review)
+        session.commit()
+
+        _set_user(client, _make_current_user(_uid()))
+
+        resp = client.post(
+            f"/api/v1/reviews/stores/{review.store_review_id}/responses",
+            json={"request": {
+                "store_review_id": str(review.store_review_id),
+                "content": "Thanks!",
+            }},
+        )
+        assert resp.status_code == 404
+        _clear_user(client)
+
+
+# ---------------------------------------------------------------------------
+# Store Review Response Update Tests
+# ---------------------------------------------------------------------------
+
+class TestStoreReviewResponseUpdate:
+    """Tests for store review response update."""
+
+    def test_update_store_review_response_owner(self, client_and_session):
+        """Seller can update their own store review response."""
+        client, session, _ = client_and_session
+        seller_id = _uid()
+        response = _make_store_review_response(session, seller_id=seller_id)
+        session.commit()
+
+        _set_user(client, _make_current_user(seller_id, is_seller=True))
+
+        resp = client.patch(
+            f"/api/v1/reviews/stores/responses/{response.response_id}",
+            json={"request": {"content": "Updated response"}},
+        )
+        assert resp.status_code == 200
+        data = resp.json()
+        assert data["content"] == "Updated response"
+        _clear_user(client)
+
+    def test_update_store_review_response_not_owner(self, client_and_session):
+        """Non-owner cannot update store review response."""
+        client, session, _ = client_and_session
+        seller_id = _uid()
+        response = _make_store_review_response(session, seller_id=seller_id)
+        session.commit()
+
+        _set_user(client, _make_current_user(_uid(), is_seller=True))
+
+        resp = client.patch(
+            f"/api/v1/reviews/stores/responses/{response.response_id}",
+            json={"request": {"content": "Updated response"}},
+        )
+        assert resp.status_code == 404
+        _clear_user(client)
+
+
+# ---------------------------------------------------------------------------
+# Store Review Response Deletion Tests
+# ---------------------------------------------------------------------------
+
+class TestStoreReviewResponseDeletion:
+    """Tests for store review response deletion."""
+
+    def test_delete_store_review_response_owner(self, client_and_session):
+        """Seller can delete their own store review response."""
+        client, session, _ = client_and_session
+        seller_id = _uid()
+        response = _make_store_review_response(session, seller_id=seller_id)
+        session.commit()
+
+        _set_user(client, _make_current_user(seller_id, is_seller=True))
+
+        resp = client.delete(f"/api/v1/reviews/stores/responses/{response.response_id}")
+        assert resp.status_code == 200
+        data = resp.json()
+        assert data["status"] == "deleted"
+        _clear_user(client)
+
+    def test_delete_store_review_response_not_owner(self, client_and_session):
+        """Non-owner cannot delete store review response."""
+        client, session, _ = client_and_session
+        seller_id = _uid()
+        response = _make_store_review_response(session, seller_id=seller_id)
+        session.commit()
+
+        _set_user(client, _make_current_user(_uid(), is_seller=True))
+
+        resp = client.delete(f"/api/v1/reviews/stores/responses/{response.response_id}")
+        assert resp.status_code == 404
+        _clear_user(client)
+
+
+# ---------------------------------------------------------------------------
+# Store Review Response Moderation Tests
+# ---------------------------------------------------------------------------
+
+class TestStoreReviewResponseModeration:
+    """Tests for store review response moderation."""
+
+    def test_admin_can_moderate_store_review_response(self, client_and_session):
+        """Admin can moderate a store review response."""
+        client, session, _ = client_and_session
+        response = _make_store_review_response(session)
+        session.commit()
+
+        _set_user(client, _make_current_user(is_admin=True))
+
+        resp = client.patch(
+            f"/api/v1/reviews/stores/responses/{response.response_id}/moderate",
+            json={"request": {"status": "hidden", "reason": "Policy violation"}},
+        )
+        assert resp.status_code == 200
+        data = resp.json()
+        assert data["status"] == "hidden"
+        _clear_user(client)
+
+    def test_moderator_can_moderate_store_review_response(self, client_and_session):
+        """Moderator can moderate a store review response."""
+        client, session, _ = client_and_session
+        response = _make_store_review_response(session)
+        session.commit()
+
+        _set_user(client, _make_current_user(is_moderator=True))
+
+        resp = client.patch(
+            f"/api/v1/reviews/stores/responses/{response.response_id}/moderate",
+            json={"request": {"status": "hidden", "reason": "Policy violation"}},
+        )
+        assert resp.status_code == 200
+        data = resp.json()
+        assert data["status"] == "hidden"
+        _clear_user(client)
+
+    def test_ordinary_user_cannot_moderate_store_review_response(self, client_and_session):
+        """Ordinary user cannot moderate store review responses."""
+        client, session, _ = client_and_session
+        response = _make_store_review_response(session)
+        session.commit()
+
+        _set_user(client, _make_current_user())
+
+        resp = client.patch(
+            f"/api/v1/reviews/stores/responses/{response.response_id}/moderate",
+            json={"request": {"status": "hidden"}},
+        )
+        assert resp.status_code == 403
+        _clear_user(client)
+
+
+# ---------------------------------------------------------------------------
+# Store Review Response Reporting Tests
+# ---------------------------------------------------------------------------
+
+class TestStoreReviewResponseReporting:
+    """Tests for store review response reporting."""
+
+    def test_report_store_review_response(self, client_and_session):
+        """Authenticated user can report a store review response."""
+        client, session, _ = client_and_session
+        seller_id = _uid()
+        reporter_id = _uid()
+        response = _make_store_review_response(session, seller_id=seller_id)
+        session.commit()
+
+        _set_user(client, _make_current_user(reporter_id))
+
+        resp = client.post(
+            f"/api/v1/reviews/stores/responses/{response.response_id}/report",
+            json={"request": {
+                "store_review_response_id": str(response.response_id),
+                "reporter_id": reporter_id,
+                "reason": "spam_advertising",
+                "details": "This is spam",
+            }},
+        )
+        assert resp.status_code == 201
+        data = resp.json()
+        assert data["reason"] == "spam_advertising"
+        assert data["status"] == "pending"
+        _clear_user(client)
+
+    def test_report_self_store_review_response(self, client_and_session):
+        """Self-reporting store review response returns 400."""
+        client, session, _ = client_and_session
+        seller_id = _uid()
+        response = _make_store_review_response(session, seller_id=seller_id)
+        session.commit()
+
+        _set_user(client, _make_current_user(seller_id))
+
+        resp = client.post(
+            f"/api/v1/reviews/stores/responses/{response.response_id}/report",
+            json={"request": {
+                "store_review_response_id": str(response.response_id),
+                "reporter_id": seller_id,
+                "reason": "spam_advertising",
+            }},
+        )
+        assert resp.status_code == 400
+        _clear_user(client)
+
+
+# ---------------------------------------------------------------------------
+# Store Review Response Appeal Creation Tests
+# ---------------------------------------------------------------------------
+
+class TestStoreReviewResponseAppealCreation:
+    """Tests for store review response appeal creation."""
+
+    def test_create_store_review_response_appeal(self, client_and_session):
+        """Authenticated user can appeal a store review response."""
+        client, session, _ = client_and_session
+        user_id = _uid()
+        response = _make_store_review_response(
+            session, seller_id=user_id, status=ReviewStatus.HIDDEN
+        )
+        session.commit()
+
+        _set_user(client, _make_current_user(user_id))
+
+        resp = client.post(
+            f"/api/v1/reviews/stores/responses/{response.response_id}/appeals",
+            json={"request": {
+                "store_review_response_id": str(response.response_id),
+                "appellant_id": user_id,
+                "justification": "This response is unfair!",
+            }},
+        )
+        assert resp.status_code == 201
+        data = resp.json()
+        assert data["justification"] == "This response is unfair!"
+        assert data["status"] == "pending"
+        _clear_user(client)
+
+    def test_store_review_response_appeal_missing_justification(self, client_and_session):
+        """Appeal without justification returns 422."""
+        client, session, _ = client_and_session
+        user_id = _uid()
+        response = _make_store_review_response(
+            session, seller_id=user_id, status=ReviewStatus.HIDDEN
+        )
+        session.commit()
+
+        _set_user(client, _make_current_user(user_id))
+
+        resp = client.post(
+            f"/api/v1/reviews/stores/responses/{response.response_id}/appeals",
+            json={"request": {
+                "store_review_response_id": str(response.response_id),
+                "appellant_id": user_id,
+                "justification": "",
+            }},
+        )
+        assert resp.status_code == 422
         _clear_user(client)

@@ -310,14 +310,9 @@ def get_product_review(
     _validate_uuid(review_id)
     service = ReviewService(db)
     try:
-        review = service.product_review_repo.get_by_id(review_id)
+        review = service.get_product_review_by_id(review_id)
     except ReviewError as exc:
         raise _handle_service_error(exc)
-    if review is None or not service.is_review_publicly_visible(review):
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail="Review not found",
-        )
     return ProductReviewResponseSchema.model_validate(review)
 
 
@@ -725,14 +720,9 @@ def get_store_review(
     _validate_uuid(review_id)
     service = ReviewService(db)
     try:
-        review = service.store_review_repo.get_by_id(review_id)
+        review = service.get_store_review_by_id(review_id)
     except ReviewError as exc:
         raise _handle_service_error(exc)
-    if review is None or not service.is_review_publicly_visible(review):
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail="Review not found",
-        )
     return StoreReviewResponseSchema.model_validate(review)
 
 
@@ -1099,7 +1089,6 @@ def create_product_review_response(
     """
     current_user = _require_authenticated(current_user)
     _validate_uuid(review_id)
-    request.seller_id = current_user.user_id
     service = ReviewService(db)
     try:
         result = service.create_product_review_response(request, current_user)
@@ -1423,7 +1412,6 @@ def create_store_review_response(
     """
     current_user = _require_authenticated(current_user)
     _validate_uuid(review_id)
-    request.seller_id = current_user.user_id
     service = ReviewService(db)
     try:
         result = service.create_store_review_response(request, current_user)
