@@ -1,6 +1,6 @@
 """Correct review report and appeal CHECK constraint values
 
-Revision ID: f4a7b2c8d1e9
+Revision ID: f4a7b2c8d1e9a
 Revises: ec12d6a82ee3
 Create Date: 2026-12-02 15:43:00.000000+00:00
 
@@ -12,7 +12,7 @@ import sqlalchemy as sa
 
 
 # revision identifiers, used by Alembic.
-revision: str = 'f4a7b2c8d1e9'
+revision: str = 'f4a7b2c8d1e9a'
 down_revision: Union[str, Sequence[str], None] = 'ec12d6a82ee3'
 branch_labels: Union[str, Sequence[str], None] = None
 depends_on: Union[str, Sequence[str], None] = None
