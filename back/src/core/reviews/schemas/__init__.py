@@ -1,91 +1,78 @@
-"""Review request/response schemas for Plataforma de Comercio.
-
-Provides Pydantic v2 schemas for product reviews, store reviews,
-seller responses, reports, and appeals.
-
-All schemas follow the approved design decisions:
-- Ratings are integers from 1 to 5.
-- Review title is required, maximum 200 characters.
-- Review content is required, maximum 2,000 characters.
-- Clients cannot set verified-purchase status (server-set).
-- Review publication/moderation statuses follow the lifecycle:
-  published -> hidden -> published, deleted is terminal.
-- Report reasons use predefined categories.
-- Appeals require justification.
-- Public response schemas exclude internal moderation fields.
-- 30-day editing rules are documented at the schema level but
-  enforced by the service layer.
-"""
+"""Review module schemas."""
 
 from src.core.reviews.schemas.appeal import (
     ProductReviewAppealCreateRequest,
-    ProductReviewAppealResponse,
     ProductReviewAppealUpdateRequest,
+    ProductReviewAppealResponse,
     ProductReviewResponseAppealCreateRequest,
-    ProductReviewResponseAppealResponse,
     ProductReviewResponseAppealUpdateRequest,
+    ProductReviewResponseAppealResponse,
     StoreReviewAppealCreateRequest,
-    StoreReviewAppealResponse,
     StoreReviewAppealUpdateRequest,
+    StoreReviewAppealResponse,
     StoreReviewResponseAppealCreateRequest,
-    StoreReviewResponseAppealResponse,
     StoreReviewResponseAppealUpdateRequest,
+    StoreReviewResponseAppealResponse,
 )
 from src.core.reviews.schemas.enums import (
+    ReviewStatus,
+    ReportStatus,
     AppealStatus,
     ReportReason,
-    ReportStatus,
-    ReviewStatus,
 )
 from src.core.reviews.schemas.moderation import (
-    ResponseModerationRequest,
-    ResponseModerationResponse,
     ReviewModerationRequest,
     ReviewModerationResponse,
-)
-from src.core.reviews.schemas.pagination import (
-    ProductReviewListResponse,
-    StoreReviewListResponse,
-    _validate_uuid_string,
+    ResponseModerationRequest,
+    ResponseModerationResponse,
 )
 from src.core.reviews.schemas.product import (
     ProductReviewCreateRequest,
+    ProductReviewUpdateRequest,
+    ProductReviewResponse,
     ProductReviewInternalResponse,
     ProductReviewListResponse,
-    ProductReviewResponse,
-    ProductReviewUpdateRequest,
 )
 from src.core.reviews.schemas.product_response import (
     ProductReviewResponseCreateRequest,
-    ProductReviewResponseResponse,
     ProductReviewResponseUpdateRequest,
+    ProductReviewResponseResponse,
 )
 from src.core.reviews.schemas.report import (
     ProductReviewReportCreateRequest,
-    ProductReviewReportResponse,
     ProductReviewReportUpdateRequest,
+    ProductReviewReportResponse,
     ProductReviewResponseReportCreateRequest,
-    ProductReviewResponseReportResponse,
     ProductReviewResponseReportUpdateRequest,
+    ProductReviewResponseReportResponse,
     StoreReviewReportCreateRequest,
-    StoreReviewReportResponse,
     StoreReviewReportUpdateRequest,
+    StoreReviewReportResponse,
     StoreReviewResponseReportCreateRequest,
-    StoreReviewResponseReportResponse,
     StoreReviewResponseReportUpdateRequest,
+    StoreReviewResponseReportResponse,
 )
 from src.core.reviews.schemas.store import (
     StoreReviewCreateRequest,
+    StoreReviewUpdateRequest,
+    StoreReviewResponse,
     StoreReviewInternalResponse,
     StoreReviewListResponse,
-    StoreReviewResponse,
-    StoreReviewUpdateRequest,
 )
 from src.core.reviews.schemas.store_response import (
     StoreReviewResponseCreateRequest,
-    StoreReviewResponseResponse,
     StoreReviewResponseUpdateRequest,
+    StoreReviewResponseResponse,
 )
+from src.core.reviews.schemas.pagination import _validate_uuid_string
+
+
+# Backward-compatible aliases for imports expecting suffixed names
+ProductReviewAppealResponseSchema = ProductReviewAppealResponse
+StoreReviewAppealResponseSchema = StoreReviewAppealResponse
+ProductReviewResponseSchema = ProductReviewResponse
+StoreReviewResponseSchema = StoreReviewResponse
+
 
 __all__ = [
     # Enums
@@ -97,12 +84,14 @@ __all__ = [
     "ProductReviewCreateRequest",
     "ProductReviewUpdateRequest",
     "ProductReviewResponse",
+    "ProductReviewResponseSchema",
     "ProductReviewInternalResponse",
     "ProductReviewListResponse",
     # Store review schemas
     "StoreReviewCreateRequest",
     "StoreReviewUpdateRequest",
     "StoreReviewResponse",
+    "StoreReviewResponseSchema",
     "StoreReviewInternalResponse",
     "StoreReviewListResponse",
     # Product review response schemas
@@ -113,37 +102,45 @@ __all__ = [
     "StoreReviewResponseCreateRequest",
     "StoreReviewResponseUpdateRequest",
     "StoreReviewResponseResponse",
-    # Report schemas
+    # Product review report schemas
     "ProductReviewReportCreateRequest",
-    "ProductReviewReportResponse",
     "ProductReviewReportUpdateRequest",
+    "ProductReviewReportResponse",
+    # Store review report schemas
     "StoreReviewReportCreateRequest",
-    "StoreReviewReportResponse",
     "StoreReviewReportUpdateRequest",
+    "StoreReviewReportResponse",
+    # Product review response report schemas
     "ProductReviewResponseReportCreateRequest",
-    "ProductReviewResponseReportResponse",
     "ProductReviewResponseReportUpdateRequest",
+    "ProductReviewResponseReportResponse",
+    # Store review response report schemas
     "StoreReviewResponseReportCreateRequest",
-    "StoreReviewResponseReportResponse",
     "StoreReviewResponseReportUpdateRequest",
-    # Appeal schemas
+    "StoreReviewResponseReportResponse",
+    # Product review appeal schemas
     "ProductReviewAppealCreateRequest",
-    "ProductReviewAppealResponse",
     "ProductReviewAppealUpdateRequest",
+    "ProductReviewAppealResponse",
+    "ProductReviewAppealResponseSchema",
+    # Store review appeal schemas
     "StoreReviewAppealCreateRequest",
-    "StoreReviewAppealResponse",
     "StoreReviewAppealUpdateRequest",
+    "StoreReviewAppealResponse",
+    "StoreReviewAppealResponseSchema",
+    # Product review response appeal schemas
     "ProductReviewResponseAppealCreateRequest",
-    "ProductReviewResponseAppealResponse",
     "ProductReviewResponseAppealUpdateRequest",
+    "ProductReviewResponseAppealResponse",
+    # Store review response appeal schemas
     "StoreReviewResponseAppealCreateRequest",
-    "StoreReviewResponseAppealResponse",
     "StoreReviewResponseAppealUpdateRequest",
+    "StoreReviewResponseAppealResponse",
     # Moderation schemas
     "ReviewModerationRequest",
     "ReviewModerationResponse",
     "ResponseModerationRequest",
     "ResponseModerationResponse",
-    # Validation helper
+    # Validation helpers
     "_validate_uuid_string",
 ]

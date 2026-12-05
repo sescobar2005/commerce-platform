@@ -30,23 +30,6 @@ class ProductReviewListResponse(BaseModel):
     total_pages: int = Field(..., ge=0, description="Total number of pages")
 
 
-class StoreReviewListResponse(BaseModel):
-    """Paginated list of store reviews with aggregate rating metadata."""
-
-    items: List[StoreReviewResponse]
-    total: int = Field(..., ge=0, description="Total number of reviews")
-    average_rating: float = Field(
-        ...,
-        ge=0,
-        le=5,
-        description="Average rating across all reviews",
-    )
-    total_reviews: int = Field(..., ge=0, description="Number of published reviews")
-    page: int = Field(..., ge=1, description="Current page number")
-    page_size: int = Field(..., ge=1, description="Items per page")
-    total_pages: int = Field(..., ge=0, description="Total number of pages")
-
-
 def _validate_uuid_string(value: str, field_name: str) -> str:
     """Validate that a string value is a valid UUID format."""
 
